@@ -402,7 +402,7 @@ count_diff <- function(s){
 }
 
 rgi_n_diff   <- vapply(rgi$SNPs, count_diff, numeric(1), USE.NAMES = FALSE)
-rgi_identity <- 160 * (1 - rgi_n_diff / rgi$Length.Coverage..bp.)
+rgi_identity <- 100 * (1 - rgi_n_diff / rgi$Length.Coverage..bp.)
 
 rgi$identity <- rgi_identity
 
