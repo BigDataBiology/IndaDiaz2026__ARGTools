@@ -370,65 +370,6 @@ abundance <- metadata0 %>%
          tools_db = factor(tools_db[tool], levels = tools_db_factor)) 
 
 
-# total abundance per sample
-
-abundance_tool_sample <- abundance %>% 
-  ungroup() %>%
-  group_by(tool, sample, habitat) %>%  
-  summarise(abundance = sum(abundance), richness = sum(richness)) %>% 
-  ungroup() %>% 
-  complete(sample, tool) %>% # complete all samples for all tools with NAs
-  left_join(abundance %>% dplyr::select(sample, habitat) %>% 
-              distinct(), by = "sample") %>% 
-  mutate(habitat  = coalesce(habitat.x, habitat.y)) %>%
-  dplyr::select(-habitat.x, -habitat.y) %>% 
-  mutate(abundance = replace_na(abundance, 0)) %>%  
-  mutate(richness = replace_na(richness, 0)) %>% 
-  arrange(tool, sample) %>%
-  mutate(tools_labels = factor(tools_labels[tool], levels = tools_labels_factor),
-         texture = ifelse(tool %in% tools_texture, "yes", "no"),
-         tools_db = factor(tools_db[tool], levels = tools_db_factor))
-
-# abundance per sample and gene class
-
-abundance_class <- abundance %>% 
-  ungroup() %>% 
-  dplyr::select(-c(richness_no_rarified)) %>%
-  mutate(gene = factor(gene), sample = factor(sample), 
-         tool = factor(tool, levels = tools_levels)) %>%
-  complete( sample, gene, tool, 
-            fill = list(abundance = 0,  richness = 0)) %>% 
-  mutate(gene = as.character(gene),
-         habitat = metadata$habitat[match(sample, metadata$sample_id)])  %>%
-  mutate(tools_labels = factor(tools_labels[tool], levels = tools_labels_factor),
-         texture = ifelse(tool %in% tools_texture, "yes", "no"),
-         tools_db = factor(tools_db[tool], levels = tools_db_factor))
-
-## CORE RESISTOME 
-
-core <- readRDS(file = "code_R_analysis/output_abundance_diversity_resistome/core_resistome.rds") %>% 
-  mutate(new_level = ifelse(new_level == "MFS efflux pump", "efflux pump", new_level)) %>% 
-  filter(tool %in% basic_tools) %>% 
-  filter(habitat %in% EN) %>% 
-  mutate(habitat = factor(habitat, levels = EN), 
-         tool = factor(tool, levels =  tools_levels)) %>% 
-  mutate(tool = factor(tool, levels = tools_levels)) %>%
-  mutate(tools_labels = factor(tools_labels[tool], levels = tools_labels_factor),
-         texture = ifelse(tool %in% tools_texture, "yes", "no"),
-         tools_db = factor(tools_db[tool], levels = tools_db_factor))
-
-
-pan <- readRDS(file = "code_R_analysis/output_abundance_diversity_resistome/pan_resistome.rds") %>% 
-  mutate(new_level = ifelse(new_level == "MFS efflux pump", "efflux pump", new_level)) %>% 
-  filter(tool %in% basic_tools) %>% 
-  filter(habitat %in% EN) %>% 
-  mutate(habitat = factor(habitat, levels = EN), 
-         tool = factor(tool, levels =  tools_levels)) %>% 
-  mutate(tool = factor(tool, levels = tools_levels)) %>%
-  mutate(tools_labels = factor(tools_labels[tool], levels = tools_labels_factor),
-         texture = ifelse(tool %in% tools_texture, "yes", "no"),
-         tools_db = factor(tools_db[tool], levels = tools_db_factor))
-
 ## unigenes identified by tool
 
 unigenes <- tibble(readRDS(file = "code_R_analysis/output_abundance_diversity_resistome/unigenes_per_tool.rds")) %>% 
@@ -440,74 +381,6 @@ unigenes <- tibble(readRDS(file = "code_R_analysis/output_abundance_diversity_re
          tools_db = factor(tools_db[tool], levels = tools_db_factor)) %>% 
   filter(tool %in% basic_tools)
 
-## database_clusters
-db_cluster <- read.delim("db_cluster/nested_with_coverage_out/nested_cluster_membership.tsv") 
-
-
-db_cluster <- db_cluster %>% mutate(tool = sapply(strsplit(protein_id, split = "@@@"), function(x) x[1]),
-                                    gene = sapply(strsplit(protein_id, split = "@@@"), function(x) x[2])) %>% 
-  mutate(tool = factor(tool_map[tool], levels = basic_tools)) 
-
-
-db_cluster <- db_cluster %>% mutate(tool = sapply(strsplit(protein_id, split = "@@@"), function(x) x[1]),
-                                    gene = sapply(strsplit(protein_id, split = "@@@"), function(x) x[2]))
-
-norm_prime <- function(x) {
-  x <- gsub("###", "'", x, fixed = TRUE)
-  x <- gsub("\u2019", "'", x, fixed = TRUE)
-  x <- gsub("\u2032", "'", x, fixed = TRUE)
-  trimws(x)
-}
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% "rgi-card", 
-                               as.numeric(sub(".*\\|ID:([0-9]+)\\|.*", "\\1", gene)),
-                               NA))
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% c("abricate-argannot", "abricate-card","abricate-ncbi", "abricate-megares","abricate-resfinder"), 
-                               sapply(strsplit(gene, split = "~~~", fixed = TRUE), `[`, 2),gene_revised)) %>%
-  mutate(gene_revised = case_when(
-    tool == "abricate-argannot"  ~ sub("\\([^)]*\\)", "", gene_revised),
-    tool == "abricate-resfinder" ~ sub("_[0-9]+$", "", gene_revised),
-    TRUE ~ gene_revised
-  ))
-
-extract_resfinder_accession <- function(x) {
-  refseq_style <- str_extract(x, "[A-Z]{1,4}_[0-9A-Za-z.]+$")
-  ifelse(!is.na(refseq_style), refseq_style, sub(".*_", "", x))
-}
-
-db_cluster <- db_cluster %>%
-  mutate(gene = trimws(gene)) %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder"), extract_resfinder_accession(gene), gene_revised)) %>%
-  mutate(gene_revised = ifelse(tool == "resfinder" & grepl("^fosA", gene), sub("_.*", "", gene), gene_revised)) %>% 
-  mutate(gene_revised = ifelse(tool %in% c("resfinder") & gene_revised == "Y15705", "1_Y15705", gene_revised)) %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder") & gene_revised == "Y15704", "1_Y15704", gene_revised))
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder"), trimws(extract_resfinder_accession(gene)), gene_revised))
-
-db_cluster$gene_revised[db_cluster$tool == "resfinder" & db_cluster$gene_revised == "Y15704"] <- "1_Y15704"
-db_cluster$gene_revised[db_cluster$tool == "resfinder" & db_cluster$gene_revised == "Y15705"] <- "1_Y15705"
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% "amrfinderplus", 
-                               sapply(strsplit(gene, split = "|", fixed = TRUE), function(x) x[2]),
-                               gene_revised))
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% "deeparg", gene, gene_revised))
-
-db_cluster <- db_cluster %>% mutate(gene_revised = ifelse(tool %in% "fargene", norm_prime(gene), gene_revised))
-
-db_cluster$tool <- as.vector(tag_to_tool[db_cluster$tool])
-
-
-#unigenes <- unigenes %>% filter(tool %in% c("DeepARG", "RGI-DIAMOND", "ResFinder","fARGene"))
-#abundance_class <- abundance_class %>% filter(tool %in% c("DeepARG", "RGI-DIAMOND", "ResFinder","fARGene"))
-#abundance_tool_sample <- abundance_tool_sample %>% filter(tool %in% c("DeepARG", "RGI-DIAMOND", "ResFinder","fARGene"))
-
 
 
 #######
@@ -515,7 +388,10 @@ db_cluster$tool <- as.vector(tag_to_tool[db_cluster$tool])
 ################################################################################################
 # 0. RGI table
 ################################################################################################
-rgi <- read.delim("short_reads/results/rgi_all.tsv")
+
+#rgi_genes <- read.delim("short_reads/results/rgi_gene_all.tsv.gz")
+rgi <- read.delim("short_reads/results/rgi_allele_all.tsv.gz")
+rgi <- rgi %>% select(-c(Consensus.Sequence.Protein, Consensus.Sequence.DNA))
 
 count_diff <- function(s){
   if (is.na(s) || s == "") return(NA_real_)
@@ -563,44 +439,58 @@ pick_aro_card <- function(tbl) tbl %>%
 # 2. DeepARG: gene table (merged.quant), depth from mapping.ARG, ARO from lst then the mapping
 ################################################################################################
 
-deep <- read.delim("short_reads/results/deeparg_all.tsv")          # merged.quant: used for gene lengths and the gene list
+deep <- read.delim("short_reads/results/deeparg_all.tsv.gz")          # merged.quant: used for gene lengths and the gene list
 deep$original_name <- deep$sample
 deep$sample <- metadata1$sample_id[match(deep$original_name, metadata1$original_name)]
 
 # NEW: depth from mapping.ARG = aligned amino acids / gene length (amino acids)
-deeparg_map <- read.delim("short_reads/results/deeparg_map_all.tsv")
+deeparg_map <- read.delim("short_reads/results/deeparg_map_all.tsv.gz")
+deeparg_map$original_name <- deeparg_map$sample
+deeparg_map$sample <- metadata1$sample_id[match(deeparg_map$original_name, metadata1$original_name)]
+
+
+#chk <- deeparg_map %>% mutate(gene = toupper(gene)) %>% group_by(sample, gene) %>%
+#  summarise(reads_map = sum(reads), .groups = "drop") %>%
+#  full_join(deep %>% mutate(gene = toupper(gene)) %>% select(sample, gene, reads_q = reads), by = c("sample", "gene"))
+#
+#chk %>% summarise(both = sum(!is.na(reads_map) & !is.na(reads_q)),
+#                  only_map = sum(is.na(reads_q)), only_quant = sum(is.na(reads_map)),
+#                  equal = sum(reads_map == reads_q, na.rm = TRUE))
+#
+#chk %>% filter(reads_map != reads_q) %>% mutate(d = reads_map - reads_q) %>% summarise(n = n(), min = min(d), max = max(d))
+
 
 deeparg_len <- deep %>% distinct(gene, gene_length_aa)
 deep %>% group_by(gene) %>% summarise(n = n_distinct(gene_length_aa)) %>% filter(n > 1)   # should be empty
 
 deeparg_map <- deeparg_map %>% left_join(deeparg_len, by = "gene") %>%
-  mutate(depth = aligned_aa / gene_length_aa)
-
-deeparg_map$original_name <- deeparg_map$sample
-deeparg_map$sample <- metadata1$sample_id[match(deeparg_map$original_name, metadata1$original_name)]
+  mutate(depth = aligned_aa / gene_length_aa)      # per best hit: sum per sample and gene for gene depth
 sum(is.na(deeparg_map$depth))      # genes without a length
-sum(is.na(deeparg_map$sample))     # folder names not found in metadata1
+
+
+deeparg_map <- deeparg_map %>%
+  left_join(deep %>% mutate(gene = toupper(gene)) %>%
+              select(sample, original_name, gene, covered_aa, covered_fraction),
+            by = c("sample", "original_name", "gene"))
+sum(is.na(deeparg_map$covered_fraction)) 
+
 
 m <- bind_rows(read_tsv("short_reads/results/deeparg_ARO_mapping.tsv", show_col_types = FALSE) %>%
-                 mutate(ARO = paste0("ARO:", ARO), gene = toupper(sub(".*\\|", "", `Original ID`))),
+                 mutate(ARO = paste0("ARO:", ARO)),
                read_tsv("short_reads/results/deeparg_curation.tsv", show_col_types = FALSE) %>%
-                 mutate(ARO = paste0("ARO:", ARO), gene = toupper(sub(".*\\|", "", `Original ID`))))
+                 mutate(ARO = paste0("ARO:", ARO)))
 
-lst_map <- lst$deeparg.norm %>%
-  distinct(best.hit, ARO) %>%
-  mutate(gene = toupper(sub(".*\\|", "", best.hit))) %>%
-  filter(!is.na(ARO)) %>%
-  count(gene, ARO, name = "n_entries")
+# changed: ARO by exact reference header instead of by gene name
+deep_aro <- bind_rows(
+  lst$deeparg.norm %>% filter(!is.na(ARO)) %>% distinct(best_hit = best.hit, ARO) %>% mutate(aro_source = "lst$deeparg.norm"),
+  m %>% filter(!is.na(ARO)) %>% distinct(best_hit = `Original ID`, ARO) %>% mutate(aro_source = "deeparg_ARO_mapping")) %>%
+  distinct(best_hit, .keep_all = TRUE)
+deep_aro %>% count(best_hit) %>% filter(n > 1)                 # expect 0 rows
 
-m_map <- m %>% filter(!is.na(ARO)) %>% count(gene, ARO, name = "n_entries")
+deeparg_map <- deeparg_map %>% left_join(deep_aro, by = "best_hit")
+sum(is.na(deeparg_map$ARO))
 
-from_lst <- pick_aro_card(lst_map) %>% mutate(aro_source = "lst$deeparg.norm")
-from_m   <- pick_aro_card(m_map) %>% filter(!gene %in% from_lst$gene) %>%
-  mutate(aro_source = "deeparg_ARO_mapping")
 
-gene_aro  <- bind_rows(from_lst, from_m)
-deep.norm <- deep %>% left_join(gene_aro, by = "gene")
-sum(is.na(deep.norm$ARO))                                  # MVAT, TETU expected (1,728 rows)
 
 ################################################################################################
 # 3. Ontology (aro.owl), ancestor lookup, and the ARO2 helper
@@ -657,75 +547,87 @@ add_to_ARO2 <- function(aros, ARO2, ARO, parent_map, label_map){
 ################################################################################################
 ARO2 <- ARO[0, ]        # start empty with the same columns as ARO; run this line once
 
-ARO2 <- add_to_ARO2(deep.norm$ARO,     ARO2, ARO, parent_map, label_map)   # DeepARG
+ARO2 <- add_to_ARO2(deeparg_map$ARO,     ARO2, ARO, parent_map, label_map)   # DeepARG
 ARO2 <- add_to_ARO2(rgi$ARO.Accession, ARO2, ARO, parent_map, label_map)   # RGI
 
 ################################################################################################
 # 5. ResFinder: ARO from lst, then argNorm, then manual lists, then card.json
 ################################################################################################
-resfinder <- read.delim("~/Documents/GitHub/arg_compare/short_reads/results/resfinder_all.tsv")
+
+resfinder <- read.delim("~/Documents/GitHub/arg_compare/short_reads/results/resfinder_hits.tsv.gz")
+resfinder <- resfinder %>% 
+  filter(!ref_acc %in% "CP000029") %>%  # WGS
+  filter(!ref_acc %in% "ACHE01000077") # WGS gene not present in resfinder database
+
 resfinder$original_name <- resfinder$sample
 resfinder$sample <- metadata1$sample_id[match(resfinder$original_name, metadata1$original_name)]
-
-dim(resfinder)
-resfinder <- resfinder %>% filter(identity >=80, coverage >= 60) # mathcing the output ResFinder_results_tab.txt.gz which filters by coverage and identity
-
-sum(resfinder$depth)
-sum(resfinder$depth[resfinder$identity>=80 & resfinder$coverage >= 60])
+sum(is.na(resfinder$depth))
+sum(!(resfinder$depth[resfinder$identity>=80 & resfinder$coverage >= 60]))
 
 res_key <- function(x) sub("^(.*?)_[0-9]+_(.+)$", "\\1_\\2", x)   # gene_N_accession -> gene_accession
 
+# 1. lst$resfinder.norm: exact gene_accession, else gene name if it maps to one ARO
 lst_res <- lst$resfinder.norm %>%
   mutate(key = paste0(gene, "_", Accession.no.)) %>%
   filter(!is.na(ARO), ARO != "") %>%
   distinct(key, ARO)
 lst_res %>% count(key) %>% filter(n > 1)        # should be empty
 
-resfinder$key        <- res_key(resfinder$template)
-resfinder$ARO        <- lst_res$ARO[match(resfinder$key, lst_res$key)]
+lst_name <- lst_res %>% mutate(name = sub("_.*", "", key)) %>% distinct(name, ARO)
+
+exact <- setNames(lst_res$ARO, lst_res$key)
+uniq  <- lst_name %>% group_by(name) %>% filter(n() == 1) %>% ungroup()
+resfinder$ARO <- coalesce(unname(exact[paste0(resfinder$name, "_", resfinder$ref_acc)]),
+                          uniq$ARO[match(resfinder$name, uniq$name)])
 resfinder$aro_source <- ifelse(!is.na(resfinder$ARO), "lst$resfinder.norm", NA)
 
+# 2. argNorm / curation: Original ID is gene_N_accession -> gene_accession
 rf_map <- bind_rows(
   read_tsv("short_reads/results/resfinder_curation.tsv",    show_col_types = FALSE) %>% mutate(ARO = paste0("ARO:", ARO)),
   read_tsv("short_reads/results/resfinder_ARO_mapping.tsv", show_col_types = FALSE) %>% mutate(ARO = paste0("ARO:", ARO))) %>%
   filter(!is.na(ARO), ARO != "ARO:NA")
 rf_map <- rf_map %>% distinct(`Original ID`, .keep_all = TRUE)    # curation comes first, so it wins
-
+rf_map$key <- res_key(rf_map$`Original ID`)
 miss <- is.na(resfinder$ARO)
-resfinder$ARO[miss] <- rf_map$ARO[match(resfinder$template[miss], rf_map$`Original ID`)]
+resfinder$ARO[miss] <- rf_map$ARO[match(paste0(resfinder$name[miss], "_", resfinder$ref_acc[miss]), rf_map$key)]
 resfinder$aro_source[miss & !is.na(resfinder$ARO)] <- "argNorm"
 
+# 2b. remaining: match on accession only (ref_acc can carry the variant number, and the name can lack the _PT/_PA part)
+rf_acc <- sub("^.*_", "", rf_map$`Original ID`)
+miss <- is.na(resfinder$ARO)
+resfinder$ARO[miss] <- rf_map$ARO[match(sub("^[0-9]+_", "", resfinder$ref_acc[miss]), rf_acc)]
+resfinder$aro_source[miss & !is.na(resfinder$ARO)] <- "argNorm (accession)"
+
+# 3. colistin (mcr) by gene name; the table has no template column, so the _N suffix is dropped from the bases
 colistin <- cbind(c("mcr-3.38", "mcr-3.36", "mcr-8.2", "mcr-3.33", "mcr-10.2"),
                   c("ARO:3007251", "ARO:3007257", "ARO:3007229", "ARO:3007248", "ARO:3007277"))
 colistin_abricate <- cbind(c("mcr-3.38_1", "mcr-8.2_1", "mcr-3.33_1", "mcr-10.2", "mcr-3.27_1", "mcr-9.1_1", "mcr-9.3_1", "mcr-9_1"),
                            c("ARO:3007251", "ARO:3007229", "ARO:3007248", "ARO:3007277", "ARO:3007253", "ARO:3004684", "ARO:3004684", "ARO:3004684"))
-col_map <- tibble(base = c(colistin[, 1], colistin_abricate[, 1]),
+col_map <- tibble(base = sub("_[0-9]+$", "", c(colistin[, 1], colistin_abricate[, 1])),
                   ARO  = c(colistin[, 2], colistin_abricate[, 2])) %>% distinct()
-
-t_base  <- sub("^(.*?)_[0-9]+_.+$", "\\1", resfinder$template)
-t_base1 <- sub("^(.*?_[0-9]+)_.+$",  "\\1", resfinder$template)
 miss <- is.na(resfinder$ARO)
-a <- col_map$ARO[match(t_base[miss],  col_map$base)]
-b <- col_map$ARO[match(t_base1[miss], col_map$base)]
-resfinder$ARO[miss] <- ifelse(!is.na(a), a, b)
+resfinder$ARO[miss] <- col_map$ARO[match(resfinder$name[miss], col_map$base)]
 resfinder$aro_source[miss & !is.na(resfinder$ARO)] <- "manual colistin list"
 
+# 4. card.json by name
 mcr_card <- c("mcr-1.15" = "ARO:3007279", "mcr-1.26" = "ARO:3007280", "mcr-10.3" = "ARO:3007275",
               "mcr-3.35" = "ARO:3007267", "mcr-1.24" = "ARO:3007243", "mcr-4.7"  = "ARO:3007533",
               "mcr-5.4"  = "ARO:3007281")
 miss <- is.na(resfinder$ARO)
-resfinder$ARO[miss] <- unname(mcr_card[t_base[miss]])
+resfinder$ARO[miss] <- unname(mcr_card[resfinder$name[miss]])
 resfinder$aro_source[miss & !is.na(resfinder$ARO)] <- "card.json by name"
 
+# 5. card.json stand-in (neighbouring variant)
 mcr_stand_in <- c("mcr-3.30" = "ARO:3007272", "mcr-3.42" = "ARO:3005221", "mcr-8.5" = "ARO:3007228")
 miss <- is.na(resfinder$ARO)
-resfinder$ARO[miss] <- unname(mcr_stand_in[t_base[miss]])
+resfinder$ARO[miss] <- unname(mcr_stand_in[resfinder$name[miss]])
 resfinder$aro_source[miss & !is.na(resfinder$ARO)] <- "card.json stand-in (neighbouring variant)"
 
-sum(is.na(resfinder$ARO))                        # expect 0
+sum(is.na(resfinder$ARO))
 table(resfinder$aro_source, useNA = "ifany")
 
 resfinder.norm <- resfinder
+rm(resfinder)
 ARO2 <- add_to_ARO2(resfinder.norm$ARO, ARO2, ARO, parent_map, label_map)   # ResFinder
 
 # manual parent (user decision): EstDL136_1_JN242251, ARO:3000557, class phenicol -> parent ARO:3000270
@@ -743,7 +645,7 @@ if (!"ARO:3000557" %in% c(ARO$Term_ID, ARO2$Term_ID)) ARO2 <- bind_rows(ARO2, ma
 # 6. Final check, then merge
 ################################################################################################
 
-all_aro <- unique(c(deep.norm$ARO, rgi$ARO.Accession, resfinder.norm$ARO))
+all_aro <- unique(c(deeparg_map$ARO, rgi$ARO.Accession, resfinder.norm$ARO))
 all_aro <- all_aro[!is.na(all_aro) & all_aro != "ARO:NA"]
 setdiff(all_aro, c(ARO$Term_ID, ARO2$Term_ID))     # should be character(0)
 
@@ -757,12 +659,13 @@ setdiff(ARO2$Parent_ID, ARO$Parent_ID)             # should be character(0)
 ################################################################################################
 
 rgi.norm <- rgi
+rm(rgi)
 rgi.norm$ARO <- ARO_all$Parent_ID[match(rgi.norm$ARO.Accession, ARO_all$Term_ID)]
 sum(is.na(rgi.norm$ARO))
 
-deep.norm$ARO_term <- deep.norm$ARO
-deep.norm$ARO      <- ARO_all$Parent_ID[match(deep.norm$ARO_term, ARO_all$Term_ID)]
-sum(is.na(deep.norm$ARO))
+deeparg_map$ARO_term <- deeparg_map$ARO
+deeparg_map$ARO      <- ARO_all$Parent_ID[match(deeparg_map$ARO_term, ARO_all$Term_ID)]
+sum(is.na(deeparg_map$ARO))
 
 resfinder.norm$ARO_term <- resfinder.norm$ARO
 resfinder.norm$ARO      <- ARO_all$Parent_ID[match(resfinder.norm$ARO_term, ARO_all$Term_ID)]
@@ -845,28 +748,47 @@ rm(new_level, even_vals, odd_vals)
 
 ARO_all <- ARO_all %>% mutate(new_level = new_level_df$new[match(Parent_Label, new_level_df$old)])
 
+id_wide <- unigenes %>%
+  rename(gene = new_level) %>% 
+  mutate(tool = as.character(tool),
+         tool = ifelse(tool == "RGI-DIAMOND", "RGI", tool)) %>%
+  group_by(tool, gene) %>%
+  summarise(idmean = mean(id), idmedian = median(id), .groups = "drop") %>%
+  pivot_wider(names_from = tool, values_from = c(idmean, idmedian),
+              names_glue = "{tool}_{.value}")
+
 ################################################################################################
 # 9. NEW: DeepARG per-sample table with the depth from mapping.ARG and the parent ARO
 ################################################################################################
-deep_aro_map <- deep.norm %>% distinct(gene, ARO, ARO_term)       # ARO here is the parent (section 7)
-deep.norm2   <- deeparg_map %>% left_join(deep_aro_map, by = "gene")
-
+deep.norm2 <- deeparg_map
 nrow(deep.norm2)
 sum(is.na(deep.norm2$depth))      # genes without a length
 sum(is.na(deep.norm2$ARO))        # genes without an ARO (MVAT and TETU should now have one if you assigned it)
 sum(is.na(deep.norm2$sample))     # folder names not found in metadata1
 
+
 ################################################################################################
 # 10. One table for the three tools (replaces the old section 10)
 ################################################################################################
+db_cluster <- read_csv(file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv")
+db_cluster <- db_cluster %>% 
+  mutate(gene_revised = ifelse(tool %in% c("resfinder") & grepl("VanHAX_DQ018710", gene_revised), sub("VanHAX_DQ018710", "VanHAX_1_DQ018710", gene_revised), gene_revised)) %>%
+  mutate(gene_revised = ifelse(tool %in% c("resfinder") & grepl("VanHAX_AY926880", gene_revised), sub("VanHAX_AY926880", "VanHAX_2_AY926880", gene_revised), gene_revised))
+
 
 short <- bind_rows(
-  rgi.norm       %>% transmute(sample, tool = "RGI",       gene = ARO.Term, aro_term = ARO.Accession,
-                               depth = Depth, length_bp = Reference.Length, ARO),
-  deep.norm2     %>% transmute(sample, tool = "DeepARG",   gene = gene,     aro_term = ARO_term,
-                               depth = depth, length_bp = 3 * gene_length_aa, ARO),
-  resfinder.norm %>% transmute(sample, tool = "ResFinder", gene = template, aro_term = ARO_term,
-                               depth = depth, length_bp = template_length, ARO)) %>%
+  rgi.norm       %>% transmute(sample, tool = "RGI-DIAMOND",       
+                               gene = as.character(sub(".*\\|ID:([0-9]+)\\|.*", "\\1", Reference.Sequence)), 
+                               aro_term = ARO.Accession,
+                               depth = Depth, length_bp = Reference.Length, ARO,
+                               coverage = Percent.Coverage),
+  deep.norm2     %>% transmute(sample, tool = "DeepARG",   gene = best_hit,     aro_term = ARO_term,
+                               depth = depth, length_bp = 3 * gene_length_aa, ARO,
+                               coverage = covered_fraction * 100),
+  resfinder.norm %>% transmute(sample, tool = "ResFinder", gene = paste(name, ref_acc, sep = "_"), 
+                               aro_term = ARO_term,
+                               depth = depth, length_bp = ref_seq_length, ARO,
+                               coverage = coverage)) %>%
   filter(!is.na(sample))
 
 short$new_level <- ARO_all$new_level[match(short$ARO, ARO_all$Parent_ID)]
@@ -874,212 +796,829 @@ short <- short %>% mutate(new_level = ifelse(new_level == "MFS efflux pump", "ef
 short$insertsHQ     <- metadata1$insertsHQ[match(short$sample, metadata1$sample_id)]
 short$basepairsHQ <- metadata1$basepairsHQ[match(short$sample, metadata1$sample_id)]
 short$bp_per_insert <- short$basepairsHQ / short$insertsHQ
-short$abundance     <- short$depth / short$insertsHQ * 1e6
+#short$abundance     <- short$depth / short$insertsHQ * 1e6
+short$abundance <- short$depth * short$length_bp / short$bp_per_insert / short$insertsHQ* 1e6
 
-short0 <- short
+
+# total abundance per sample
+########################################################################
+########################################################################
+
+abundance_tool_sample <- abundance %>% 
+  ungroup() %>%
+  group_by(tool, sample, habitat) %>%  
+  summarise(abundance = sum(abundance), richness_no_rarified = sum(richness_no_rarified)) %>% 
+  ungroup() %>% 
+  complete(sample, tool) %>% # complete all samples for all tools with NAs
+  left_join(abundance %>% dplyr::select(sample, habitat) %>% 
+              distinct(), by = "sample") %>% 
+  mutate(habitat  = coalesce(habitat.x, habitat.y)) %>%
+  dplyr::select(-habitat.x, -habitat.y) %>% 
+  mutate(abundance = replace_na(abundance, 0)) %>%  
+  mutate(richness_no_rarified = replace_na(richness_no_rarified, 0)) %>% 
+  arrange(tool, sample) %>%
+  mutate(tools_labels = factor(tools_labels[tool], levels = tools_labels_factor),
+         texture = ifelse(tool %in% tools_texture, "yes", "no"),
+         tools_db = factor(tools_db[tool], levels = tools_db_factor))
+
+# abundance per sample and gene class
+
+abundance_class <- abundance %>% 
+  ungroup() %>% 
+  mutate(gene = factor(gene, levels = unique(ARO_all$new_level)[unique(ARO_all$new_level) != "MFS efflux pump"]), sample = factor(sample), 
+         tool = factor(tool, levels = tools_levels)) %>%
+  complete( sample, gene, tool, 
+            fill = list(abundance = 0,  richness = 0, richness_no_rarified = 0)) %>% 
+  mutate(gene = as.character(gene),
+         habitat = metadata$habitat[match(sample, metadata$sample_id)])  #%>%
+
+abundance_class <- abundance_class %>% 
+  ungroup() %>% 
+  mutate(tools_labels = factor(tools_labels[as.character(tool)], levels = tools_labels_factor),
+         texture = ifelse(tool %in% tools_texture, "yes", "no"),
+         tools_db = factor(tools_db[tool], levels = tools_db_factor)) 
+
+########################################################################
+########################################################################
+
 
 short <- short %>% 
-  filter(!is.na(abundance)) %>% 
-  filter(sample %in% 
-           (short %>% group_by(sample) %>% 
-              summarise(to = n_distinct(tool)) %>% 
-              filter(to == 3) %>% pull(sample))) %>% 
   filter(sample %in% abundance_class$sample) %>% 
   filter(sample %in% metadata$sample_id) %>% 
   mutate(habitat = metadata1$habitat[match(sample, metadata1$sample_id)])
 
-
-short0 %>% group_by(tool) %>% summarise(n_samples = n_distinct(sample))
-short %>% group_by(tool) %>% summarise(n_samples = n_distinct(sample))
-
-left_join(metadata %>% group_by(habitat) %>% summarise(nsample_unigenes = n_distinct(sample_id)),
-short %>% group_by(habitat) %>% summarise(nsample_shortreads = n_distinct(sample)), by = "habitat") %>% 
-  mutate(p = nsample_shortreads /nsample_unigenes)
-
-################################################################################################
-# 11. Rarefaction
-################################################################################################
-sum(is.na(rgi.norm$Depth))
-sum(!is.na(rgi.norm$Depth))
-
-
-target <- 5e6
-rarefy_hits <- function(counts, pool, target){
-  pool <- max(pool, sum(counts))                 # estimated counts can exceed insertsHQ
-  size <- min(target, pool)
-  p    <- c(counts, pool - sum(counts)) / pool   # last category = inserts that are not an ARG
-  as.vector(rmultinom(1, size, p))[seq_along(counts)]
-}
-
-set.seed(2028)
-short_rare <- short %>% filter(!is.na(depth), depth > 0) %>%
-  mutate(reads = pmax(1, round(depth * length_bp / bp_per_insert))) %>%
-  group_by(sample, tool) %>%
-  mutate(reads_rare = rarefy_hits(reads, first(insertsHQ), target)) %>%   # one draw per sample and tool
-  ungroup()
-
-richness_class <- short_rare %>% filter(!is.na(new_level)) %>%
-  group_by(sample, tool, new_level) %>%
-  summarise(richness_full = n_distinct(gene),
-            richness_rare = n_distinct(gene[reads_rare > 0]), .groups = "drop") %>%
-  complete(nesting(sample, tool), new_level, fill = list(richness_full = 0, richness_rare = 0))
-
-
 short_abundance_class <- short %>%
-  filter(!is.na(abundance)) %>% 
-  group_by(sample, tool, new_level) %>%
-  summarise(abundance = sum(abundance, na.rm = TRUE), .groups = "drop") %>% 
-  #complete( sample, new_level, tool, 
-  #          fill = list(abundance = 0)) %>% 
-  mutate(habitat = metadata$habitat[match(sample, metadata$sample_id)])
+  group_by(sample, tool, new_level, habitat) %>%
+  summarise(abundance = sum(abundance, na.rm = TRUE),
+            richness_no_rarified = n_distinct(gene), .groups = "drop") 
 
-short_abundance_class %>% 
-  filter(habitat %in% "human gut", tool %in% 'RGI') %>% 
-  ggplot(aes(x = new_level, y = abundance)) + 
-  geom_boxplot(outliers = F)
-
-abundance_class %>% 
-  filter(sample %in% short_abundance$sample) %>% 
-  filter(habitat %in% "human gut", tool %in% 'RGI-DIAMOND') %>% 
-  ggplot(aes(x = new_level, y = abundance)) + 
-  geom_boxplot(outliers = F)
+short_abundance <- short %>%
+  group_by(sample, tool, habitat) %>%
+  summarise(abundance = sum(abundance, na.rm = TRUE),
+            richness_no_rarified = n_distinct(gene), .groups = "drop") 
 
 
+abundance_tool_class_both <-  abundance_class %>% 
+  mutate(new_level = gene) %>% 
+  select(sample,  tool, habitat, new_level, abundance, tools_labels, texture ) %>% 
+  filter(paste(tool, sample) %in% paste(short$tool, short$sample)) %>% 
+  rename(unigenes = abundance) %>%
+  left_join(short_abundance_class %>% 
+              select(sample, tool, new_level, abundance) %>% 
+              rename(shortread = abundance) , 
+            by = c("sample", "tool", "new_level")) %>% 
+  mutate(shortread = ifelse(is.na(shortread), 0, shortread))
 
-short_abundance <- short_abundance_class %>% 
-  group_by(tool, sample, habitat) %>% 
+abundance_tool_class_both_long <-  abundance_tool_class_both %>% 
+  select(sample, tool, habitat, new_level, unigenes, tools_labels, texture) %>% 
+  rename(abundance = unigenes) %>% 
+  mutate(datainput = "unigenes") %>% 
+  bind_rows(abundance_tool_class_both %>% 
+              select(sample, tool, habitat, new_level, shortread, tools_labels, texture) %>% 
+              mutate(texture = "yes",
+                     datainput = "short reads") %>% 
+              rename(abundance = shortread))
+
+abundance_tool_both <-  abundance_tool_class_both %>% 
+  group_by(sample, tool, habitat, tools_labels, texture) %>% 
+  summarise(unigenes = sum(unigenes), shortread = sum(shortread)) %>% 
+  mutate(tools_labels = case_when(
+    tool == "ResFinder" ~ "ResFinder",
+    tool == "RGI-DIAMOND" ~ "RGI",
+    tool == "DeepARG" ~ "DeepARG"))
+
+abundance_tool_both_long <- abundance_tool_class_both_long %>% 
+  group_by(sample, tool, habitat, tools_labels, texture, datainput) %>% 
   summarise(abundance = sum(abundance))
 
-short_abundance %>% filter(habitat %in% "human gut") %>% 
-  ggplot(aes(x = tool, y = log(abundance+1), fill = tool)) +
-  geom_boxplot()
+#################################################################################
+#################################################################################
 
-ab_all <- bind_rows(abundance_tool_sample %>% filter(tool %in% c("DeepARG", "RGI-DIAMOND","ResFinder")) %>% 
-  filter(sample %in% short_abundance$sample) %>% mutate(d = "unigenes", tool = as.character(tool), trh = "") %>% 
-    mutate(tool = ifelse(tool == "RGI-DIAMOND", "RGI", tool)),
-  abundance_tool_sample %>% filter(tool %in% c("DeepARG80", "RGI-DIAMOND80")) %>% 
-    filter(sample %in% short_abundance$sample) %>% mutate(d = "unigenes", tool = as.character(tool), trh = "80") %>% 
-    mutate(tool = ifelse(tool == "RGI-DIAMOND80", "RGI", ifelse(tool %in% "DeepARG80", "DeepARG", tool))),
-  short_abundance %>% filter( tool %in% c("DeepARG", "RGI","ResFinder")) %>% 
-    filter(sample %in% abundance_tool_sample$sample) %>% mutate(d = "shortread", trh = "")) %>% 
-  select(-c(richness, texture, tools_db, tools_labels))
+unisample <- readRDS("code_R_analysis/output_abundance_diversity_resistome/unigenes_per_sample.rds")
+unisample <- unisample %>% filter(tool %in% c("DeepARG","RGI-DIAMOND","ResFinder"))
 
 
-ab_all_class <- bind_rows(abundance_class %>% filter(tool %in% c("DeepARG", "RGI-DIAMOND","ResFinder")) %>% 
-                      filter(sample %in% short_abundance$sample) %>% mutate(d = "unigenes", tool = as.character(tool), trh = "") %>% 
-                      mutate(tool = ifelse(tool == "RGI-DIAMOND", "RGI", tool)),
-                      abundance_class %>% filter(tool %in% c("DeepARG80", "RGI-DIAMOND80")) %>% 
-                      filter(sample %in% short_abundance$sample) %>% mutate(d = "unigenes", tool = as.character(tool), trh = "80") %>% 
-                      mutate(tool = ifelse(tool == "RGI-DIAMOND80", "RGI", ifelse(tool %in% "DeepARG80", "DeepARG", tool))),
-                    short_abundance_class %>% filter( tool %in% c("DeepARG", "RGI","ResFinder")) %>% 
-                      mutate(gene = new_level) %>% 
-                      filter(sample %in% abundance_tool_sample$sample) %>% mutate(d = "shortread", trh = "")) %>% 
-  select(-c(richness, texture, tools_db, tools_labels))
-
-p1 <- ab_all %>% 
-  ggplot(aes(x = paste(d, trh), y = abundance, alpha = paste(d, trh), fill = tool)) +
-  geom_boxplot(outliers = F) +
-  #scale_alpha_manual(values = c("shortread" = 0.5, "unigenes" = 1), name = "data source") +
-  facet_grid(. ~ habitat ) +
-  theme(axis.text = element_text(angle = 90))
+count(unisample, tool)    # check the name of the RGI tool; I assume "RGI-DIAMOND"
+lst$rgi.diamond %>% count(query) %>% filter(n > 1)    # should be empty, otherwise the join duplicates rows
 
 
-ab_all_wide <- ab_all %>% 
-  pivot_wider(names_from = c(tool, d, trh), values_from = abundance)
+rgi_best <- unisample %>%
+  filter(paste(sample, tool) %in% paste(abundance_tool_class_both$sample, abundance_tool_class_both$tool)) %>% 
+  filter(tool == "RGI-DIAMOND") %>%
+  select(sample, unigenes_raw) %>%
+  tidyr::unnest(unigenes_raw) %>%
+  distinct() %>%
+  left_join(lst$rgi.diamond %>% select(query, Model_ID, Best_Hit_ARO, ARO, cluster_99_cov90),
+            by = c("unigenes_raw" = "query")) %>% 
+  mutate(tool = "RGI-DIAMOND",
+         Model_ID = as.character(Model_ID)) %>%
+  rename(gene  = Model_ID) 
 
-ab_all_wide_class <- ab_all_class %>% dplyr::select(-aggregation, -new_level) %>% 
-  pivot_wider(names_from = c(tool, d, trh), values_from = abundance)
+resfinder_best <- unisample %>%
+  filter(paste(sample, tool) %in% paste(abundance_tool_class_both$sample, abundance_tool_class_both$tool)) %>% 
+  filter(tool == "ResFinder") %>%
+  select(sample, unigenes_raw) %>%
+  tidyr::unnest(unigenes_raw) %>%
+  distinct() %>%
+  left_join(lst$resfinder.norm %>% select(query, gene, Accession.no., ARO, cluster_99_cov90),
+            by = c("unigenes_raw" = "query")) %>% 
+  mutate(tool = "ResFinder") %>%
+  mutate(gene = paste(gene, Accession.no., sep = "_"))
 
-
-cors1 <- ab_all_wide %>%
-  dplyr::group_by(habitat) %>%
-  dplyr::summarise(
-    r = cor(log(RGI_unigenes_ + 1), log(RGI_shortread_ + 1), use = "complete.obs"),
-    n = sum(!is.na(RGI_unigenes_) & !is.na(RGI_shortread_)),
-    .groups = "drop") %>%
-  dplyr::mutate(label = sprintf("r = %.2f\nn = %d", r, n))
-
-cors2 <- ab_all_wide %>%
-  dplyr::group_by(habitat) %>%
-  dplyr::summarise(
-    r = cor(log(DeepARG_unigenes_ + 1), log(DeepARG_shortread_ + 1), use = "complete.obs"),
-    n = sum(!is.na(DeepARG_unigenes_) & !is.na(DeepARG_shortread_)),
-    .groups = "drop") %>%
-  dplyr::mutate(label = sprintf("r = %.2f\nn = %d", r, n))
-
-cors3 <- ab_all_wide %>%
-  dplyr::group_by(habitat) %>%
-  dplyr::summarise(
-    r = cor(log(ResFinder_unigenes_ + 1), log(ResFinder_shortread_ + 1), use = "complete.obs"),
-    n = sum(!is.na(ResFinder_unigenes_) & !is.na(ResFinder_shortread_)),
-    .groups = "drop") %>%
-  dplyr::mutate(label = sprintf("r = %.2f\nn = %d", r, n))
-
-pcor1 <- ab_all_wide %>%
-  ggplot(aes(x = log(RGI_unigenes_ + 1), y = log(RGI_shortread_ + 1))) +
-  geom_point(size = 1) +
-  geom_text(data = cors1, aes(x = -Inf, y = Inf, label = label),
-            hjust = -0.1, vjust = 1.2, inherit.aes = FALSE) +
-  facet_grid(. ~ habitat) +
-  ggtitle("RGI") +
-  xlab("log unigenes abundance") +
-  ylab("log short read abundance")
-
-pcor2 <- ab_all_wide %>%
-  ggplot(aes(x = log(DeepARG_unigenes_ + 1), y = log(DeepARG_shortread_ + 1))) +
-  geom_point(size = 1) +
-  geom_text(data = cors2, aes(x = -Inf, y = Inf, label = label),
-            hjust = -0.1, vjust = 1.2, inherit.aes = FALSE) +
-  facet_grid(. ~ habitat) +
-  ggtitle("DeepARG") +
-  xlab("log unigenes abundance") +
-  ylab("log short read abundance")
-
-pcor3 <- ab_all_wide %>%
-  ggplot(aes(x = log(ResFinder_unigenes_ + 1), y = log(ResFinder_shortread_ + 1))) +
-  geom_point(size = 1) +
-  geom_text(data = cors3, aes(x = -Inf, y = Inf, label = label),
-            hjust = -0.1, vjust = 1.2, inherit.aes = FALSE) +
-  facet_grid(. ~ habitat) +
-  ggtitle("ResFinder") +
-  xlab("log unigenes abundance") +
-  ylab("log short read abundance")
+deeparg_best <- unisample %>%
+  filter(paste(sample, tool) %in% paste(abundance_tool_class_both$sample, abundance_tool_class_both$tool)) %>% 
+  filter(tool == "DeepARG") %>%
+  select(sample, unigenes_raw) %>%
+  tidyr::unnest(unigenes_raw) %>%
+  distinct() %>%
+  left_join(lst$deeparg.norm %>% select(query, best.hit, ARO, cluster_99_cov90),
+            by = c("unigenes_raw" = "query")) %>% 
+  rename(gene = best.hit) %>%
+  mutate(tool = "DeepARG") 
 
 
-pclass3 <- ab_all_wide_class %>%
-  ggplot(aes(y = gene, x = log(ResFinder_unigenes_ +1) - log(ResFinder_shortread_+1))) +
-  geom_boxplot(outliers = F) +
-  facet_grid( .~ habitat) +
-  ggtitle("ResFinder")+
-  xlab("log(unigenes abundance) - log(short read abundance)") +
-  ylab("Gene class")
+un_gene <- bind_rows(
+  rgi_best, 
+  resfinder_best, 
+  deeparg_best) %>% 
+  ungroup() %>% 
+  group_by(tool, sample) %>% 
+  summarise(uniterm = list(unique(gene)),
+            cluster_99 = list(unique(cluster_99_cov90)),
+            richnessuni = length(unique(gene)),
+            richnesscluster = length(unique(cluster_99_cov90)))
 
-pclass1 <- ab_all_wide_class %>%
-  ggplot(aes(y = gene, x = log(RGI_unigenes_ +1) - log(RGI_shortread_+1))) +
-  geom_boxplot(outliers = F) +
-  facet_grid( .~ habitat) +
-  ggtitle("RGI")+
-  xlab("log(unigenes abundance) - log(short read abundance)") +
-  ylab("Gene class")
+#deeparg_best %>% filter(sample %in% "SAMEA1906415") %>% 
+#  summarise(ng = n_distinct(gene2), nc = n_distinct(cluster_99_cov90))
 
-pclass2 <- ab_all_wide_class %>%
-  ggplot(aes(y = gene, x = log(DeepARG_unigenes_ +1) - log(DeepARG_shortread_+1))) +
-  geom_boxplot(outliers = F) +
-  facet_grid( .~ habitat) +
-  ggtitle("DeepARG")+
-  xlab("log(unigenes abundance) - log(short read abundance)") +
-  ylab("Gene class")
+db_cluster <- db_cluster %>% 
+  mutate(tool = ifelse(tool == "deeparg", "DeepARG",
+                       ifelse(tool == "resfinder", "ResFinder",
+                              ifelse(tool == "rgi-card","RGI-DIAMOND", tool)))) 
 
-ggsave("short_reads/plots/abundance_boxplot.svg", p1, width = 260, height = 160, unit = "mm")
-ggsave("short_reads/plots/correlation_RGI.svg", pcor1, width = 260, height = 160, unit = "mm")
-ggsave("short_reads/plots/correlation_DeepARG.svg", pcor2, width = 260, height = 160, unit = "mm")
-ggsave("short_reads/plots/correlation_ResFinder.svg", pcor3, width = 260, height = 160, unit = "mm")
-ggsave("short_reads/plots/difference_abundance_class_RGI.svg", pclass1, width = 300, height = 240, unit = "mm")
-ggsave("short_reads/plots/difference_abundance_class_DeepARG.svg", pclass2, width = 300, height = 240, unit = "mm")
-ggsave("short_reads/plots/difference_abundance_class_ResFinder.svg", pclass3, width = 300, height = 240, unit = "mm")
+short2 <- short %>% 
+  distinct(tool, sample, gene) %>% 
+  left_join(db_cluster %>% 
+              filter(tool %in% unique(short$tool)) %>% 
+              select(tool, gene_revised, cluster_99_cov90) %>% 
+              mutate(gene = gene_revised), by = c("tool", "gene"))
+
+short2 <- short2 %>% 
+  ungroup() %>% 
+  group_by(tool, sample) %>% 
+  summarise(unitermsr = list(unique(gene_revised)),
+            cluster_99sr = list(unique(cluster_99_cov90)),
+            richnessunisr = length(unique(gene_revised)),
+            richnessclustersr = length(unique(cluster_99_cov90)))
+
+
+refdetected <- un_gene %>% left_join(short2)
+
+refdetected <- refdetected %>% ungroup() %>%
+  mutate(intergene       = purrr::map2(uniterm, unitermsr, intersect),
+         intercluster    = purrr::map2(cluster_99, cluster_99sr, intersect),
+         onlyunigene     = purrr::map2(uniterm, unitermsr, setdiff),
+         onlyunicluster  = purrr::map2(cluster_99, cluster_99sr, setdiff),
+         onlysrgene      = purrr::map2(unitermsr, uniterm, setdiff),
+         onlysrcluster   = purrr::map2(cluster_99sr, cluster_99, setdiff),
+         ungene          = purrr::map2(unitermsr, uniterm, union),
+         uncluster       = purrr::map2(cluster_99sr, cluster_99, union)) %>%
+  mutate(nintergene     = lengths(intergene),
+         nintercluster  = lengths(intercluster),
+         nonlyunigene   = lengths(onlyunigene),
+         nonlyunicluster = lengths(onlyunicluster),
+         nonlysrgene    = lengths(onlysrgene),
+         nonlysrcluster = lengths(onlysrcluster),
+         nungene        = lengths(ungene),
+         nuncluster     = lengths(uncluster)) 
+  
+  
+refdetected <- refdetected %>% 
+  mutate(habitat = metadata$habitat[match(sample, metadata$sample)],
+         tools_labels = abundance$tools_labels[match(tool, abundance$tool)])
+
+
+#################################################################################
+#################################################################################
+
+abundance_tool_both_long$tool <- factor(abundance_tool_both_long$tool, levels = tools_levels)
+abundance_tool_both_long$tools_labels <- factor(abundance_tool_both_long$tools_labels, levels = tools_labels_factor)
 
 
 
+lims_abundance <- abundance_tool_both_long %>%
+  group_by(tool, habitat, datainput, tools_labels, texture) %>% 
+  summarise(
+    median = ifelse(quantile(abundance, 0.5) < 0, 0, quantile(abundance, 0.5)),
+    q25 = ifelse(quantile(abundance, 0.25) < 0, 0, quantile(abundance, 0.25)),
+    q75 = ifelse(quantile(abundance, 0.75) < 0, 0, quantile(abundance, 0.75)),
+    w1 = ifelse(quantile(abundance, 0.25) - 1.5*IQR(abundance)<0,0,
+                quantile(abundance, 0.25) - 1.5*IQR(abundance)),
+    w2 = ifelse(quantile(abundance, 0.75) + 1.5*IQR(abundance)<0,0,
+                quantile(abundance, 0.75) + 1.5*IQR(abundance))) 
+
+
+abu_plots <- list()
+
+set.seed(2026)
+
+for(j in 1:length(EN)){
+  
+  # calculate total number of observations per habitat, and per tools and habitat
+  df_plot <- abundance_tool_both_long %>%
+    filter(habitat %in% EN[j]) %>% 
+    group_by(habitat, datainput) %>% 
+    mutate(N = n_distinct(sample),
+           abundance = abundance)
+  
+  # select the observations to plot as dots, keeping them below 1.5IQR for visualization
+  df_jitter <- df_plot %>% 
+    ungroup() %>%
+    group_by(habitat, tool, datainput) %>% 
+    filter(abundance < quantile(abundance, 0.75) + 1.5*IQR(abundance))
+  
+  # filter the limits for the tools and habitat 
+  
+  lims_abundance_max = lims_abundance %>%
+    filter(habitat %in% EN[j]) %>%
+    ungroup() %>% summarise(max(w2)) %>% pull()
+  
+  # correlation
+  cor_lab <- abundance_tool_both %>% ungroup() %>%
+    filter(habitat %in% EN[j]) %>%
+    group_by(tools_labels) %>%
+    summarise(n = n(),
+              r = if (n() >= 3) cor(unigenes, shortread, method = "spearman") else NA_real_,
+              .groups = "drop") %>%
+    mutate(label = paste0("n = ", n,
+                          ifelse(is.na(r), "", paste0("\n\u03c1 = ", formatC(r, digits = 2, format = "f")))))
+  
+  # plot 
+  abu_plots[[j]] <- lims_abundance %>%
+    filter(habitat %in% EN[j]) %>%
+    #mutate(habitat_label = paste0(habitat, "\n(n = ", scales::comma(df_plot$N[1]), ")")) %>%
+    mutate(habitat_label = habitat) %>%
+    ggplot(aes(x = tools_labels, y=median, fill = tools_labels))  + 
+    geom_boxplot_pattern(aes(ymin = w1, lower = q25, middle = median, upper = q75, ymax = w2, pattern = texture), stat = "identity",
+                         position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
+                         width = .8, pattern_color = "black", pattern_fill = "black", pattern_density = 0.00001,
+                         pattern_spacing = 0.15,
+                         pattern_size =  0.4, color = "black", outliers = FALSE, outlier.shape = NA, linewidth = 0.15) +
+    scale_x_discrete(expand = expansion(add = 1)) +
+    geom_jitter(data = df_jitter %>%
+                  slice_sample(n = min(100, df_jitter$N[1])), 
+                aes(y = abundance),
+                width = 0.35, size = 0.4, alpha = 0.1) + 
+    facet_grid(habitat_label ~ tools_labels  , scales = "free_x", space = "free_x") +
+    scale_y_continuous(labels = scales::comma, limits = c(0, lims_abundance_max + 2)) + 
+    scale_fill_manual(values = pal_7[c(1,3,7)]) +
+    xlab("") + 
+    ylab("") + 
+    scale_pattern_manual(values = c('no' = 'none', 'yes' = 'stripe')) +
+    theme1 + 
+    theme(#panel.border = element_blank(),
+          strip.text.x = element_blank(),
+          panel.grid.major.x = element_blank(),
+          panel.grid.minor.x = element_blank(),
+          plot.margin = margin(1, 1, 1, 1, unit = "pt"),
+          axis.text.x = element_blank()) +
+    geom_text(data = cor_lab, aes(x = tools_labels, y = Inf, label = label),
+              inherit.aes = FALSE, vjust = 1.3, size = general_size / ggplot2::.pt) 
+}
+
+
+tools_leg <- c("RGI", "ResFinder", "DeepARG")
+
+
+leg_df <- tidyr::expand_grid(i = 1:3, data = c("Unigenes", "Short reads")) %>%
+  mutate(tool = tools_leg[i],
+         fill = pal_7[c(1, 3, 7)][i],
+         x = ifelse(data == "Unigenes", 2, 3.3),
+         y = 4 - i,
+         pat = ifelse(data == "Unigenes", "none", "stripe"))
 
 
 
+plot_for_legend_abundance <- ggplot(leg_df) +
+  geom_tile_pattern(aes(x = x, y = y, pattern = pat, fill = fill), color = "black",
+                    pattern_color = "black", pattern_fill = "black",
+                    pattern_density = 0.05, pattern_spacing = 0.08, pattern_angle = 45,
+                    width = 0.5, height = 0.4, linewidth = 0.15) +
+  geom_text(data = distinct(leg_df, tool, y), aes(x = 1.35, y = y, label = tool),
+            hjust = 1, size = general_size / ggplot2::.pt) +
+  geom_text(data = distinct(leg_df, data, x), aes(x = x, y = 3.75, label = data),
+            fontface = "bold", size = general_size / ggplot2::.pt) +
+  scale_fill_identity() + scale_pattern_identity() +
+  coord_cartesian(xlim = c(0, 4), ylim = c(0.4, 4.1)) +
+  theme_void()
+
+
+
+
+txt_plot <- ggplot() +
+  annotate("text", x = 0, y = c(1.3, 1), hjust = 0, size = general_size / ggplot2::.pt,
+           label = c("\u2022 Unigenes (aligned reads per million)",
+                     "\u2022 Short reads (estimated aligned reads per million)")) +
+  coord_cartesian(xlim = c(0, 1), ylim = c(0.8, 1.5), clip = "off") +
+  theme_void()
+
+
+rho_habitat <- abundance_tool_both %>% ungroup() %>%
+  tidyr::complete(tidyr::nesting(sample, tool, habitat),  fill = list(unigenes = 0, shortread = 0)) %>%
+  group_by(tool, habitat, tools_labels) %>%
+  summarise(n = n(), rho = suppressWarnings(cor(unigenes, shortread, method = "spearman")), .groups = "drop") %>%
+  arrange(rho) %>% 
+  mutate(tools_labels = factor(tools_labels, levels = tools_labels_factor))
+
+
+habs <- levels(factor(rho_habitat$habitat))
+sep <- data.frame(habitat = habs[-1], xint = 0.5)
+
+
+cor_habitat_plot <- rho_habitat %>%
+  ggplot(aes(x = tools_labels, y = rho)) +
+  geom_vline(data = sep, aes(xintercept = xint), linewidth = 0.3) +
+  geom_point(aes(fill = tools_labels), size = 1.2, shape = 21, stroke = 0.3) +
+  facet_grid(. ~ habitat, switch = "x") +
+  scale_fill_manual(values = pal_7[c(1,3,7)]) +
+  scale_x_discrete(expand = expansion(add = 0.8)) +
+  theme1 +
+  labs(fill = "") +
+  theme(axis.text.x = element_blank(),
+        legend.position = "bottom",
+        strip.placement = "outside",
+        axis.title.x = element_blank(),
+        panel.spacing.x = unit(3, "pt"),
+        panel.border = element_blank(),
+        strip.text.x = element_text(hjust = 1, size = general_size,
+                                    color = "black", angle = 90,
+                                    margin = margin(t = 1, b = 0))) +
+  xlab("") +
+  ylab("Abundance correlation") +
+  scale_y_continuous(breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
+                     limits = c(0, 1),
+                     expand = c(0, 0.01))
+
+
+abundance_habitat <- (abu_plots[[1]] | abu_plots[[6]] | abu_plots[[10]]) /
+  (abu_plots[[2]] | abu_plots[[7]] | abu_plots[[11]]) / 
+  (abu_plots[[3]] + ylab("Abundace") | abu_plots[[8]] | abu_plots[[12]]) / 
+  (abu_plots[[4]] | abu_plots[[9]] | abu_plots[[13]]) /
+  (abu_plots[[5]] | (plot_for_legend_abundance / txt_plot) |  (cor_habitat_plot + theme(legend.position = "none")) )
+
+
+
+plots_all <- list(
+  abu_plots[[1]],  abu_plots[[6]],  abu_plots[[10]],
+  abu_plots[[2]],  abu_plots[[7]],  abu_plots[[11]],
+  abu_plots[[3]] + ylab("Abundance"), abu_plots[[8]], abu_plots[[12]],
+  abu_plots[[4]],  abu_plots[[9]],  abu_plots[[13]],
+  abu_plots[[5]],  plot_for_legend_abundance / txt_plot,  cor_habitat_plot + theme(legend.position = "none"))
+
+abundance_habitat <- patchwork::wrap_plots(plots_all, ncol = 3)
+
+##
+
+
+prop <- abundance_tool_class_both %>% ungroup() %>%
+  tidyr::complete(tidyr::nesting(sample, tool, habitat), new_level,
+                  fill = list(unigenes = 0, shortread = 0)) %>%
+  group_by(sample, tool) %>%
+  filter(sum(unigenes) > 0, sum(shortread) > 0) %>%
+  mutate(pu = unigenes / sum(unigenes), ps = shortread / sum(shortread)) %>%
+  ungroup()
+
+
+res <- prop %>% group_by(tool, tools_labels, new_level) %>%
+  summarise(n_samples = n(),
+            n_detected = sum(pu > 0 | ps > 0),
+            median_diff = median(ps - pu),
+            p = if (any(ps != pu)) wilcox.test(ps, pu, paired = TRUE, exact = FALSE)$p.value else NA_real_,
+            .groups = "drop") %>%
+  group_by(tool) %>% mutate(q = p.adjust(p, method = "BH")) %>% ungroup()
+
+
+eps <- 0
+eff <- prop %>% group_by(tool, tools_labels, new_level) %>%
+  summarise(mean_u = mean(pu), mean_s = mean(ps),
+            log2fc = log2((mean_s + eps) / (mean_u + eps)), 
+            .groups = "drop") 
+
+res2 <- res %>% left_join(eff, by = c("tool", "new_level", "tools_labels"))
+
+vol <- res2 %>% filter(is.finite(log2fc), !is.na(q)) %>%
+  mutate(nlq = -log10(pmax(q, .Machine$double.xmin)))
+
+thres <- 1e-9
+lab_sig <- paste("q <", thres)
+lab_ns  <- paste("q >=", thres)
+
+dot <- res2 %>%
+  filter(is.finite(log2fc), !is.na(q)) %>%
+  mutate(
+    share = (mean_s),
+    signif = if_else(q < thres, lab_sig, lab_ns)
+  )
+
+
+idsummary <- unigenes %>% 
+  filter(tool %in% c("DeepARG", "RGI-DIAMOND","ResFinder")) %>%
+  group_by(tool, new_level) %>% 
+  summarise(idmedian = median(id),
+            idmean = mean(id))
+
+dot <- dot %>% 
+  left_join(idsummary, by = c("tool", "new_level")) %>% 
+  mutate(sign = ifelse(log2fc < 0, "Higher in unigenes",
+         "Higher in short reads"))
+
+
+
+lab_fn <- function(x) {
+  italic_g <- c("rpoB", "bah", "mgt", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim", "vat", "mph", "qnr")
+  q <- function(s) encodeString(s, quote = '"')
+  stack <- function(w) if (length(w) == 1) paste0("displaystyle(", q(w), ")") else
+    paste0("displaystyle(atop(displaystyle(", q(w[1]), "), ", stack(w[-1]), "))")
+  unname(vapply(x, function(z) {
+    if (z %in% italic_g) paste0("italic(", q(z), ")")
+    else if (z == "abcF") q("ABC-F")
+    else stack(strsplit(z, " ", fixed = TRUE)[[1]])
+  }, character(1)))
+}
+
+
+lab_fn_y <- function(x) {
+  italic_g <- c("rpoB", "bah", "mgt", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim", "vat", "mph", "qnr")
+  q <- function(s) encodeString(s, quote = '"')
+  unname(vapply(x, function(z) {
+    if (z %in% italic_g) paste0("italic(", q(z), ")")
+    else if (z == "abcF") q("ABC-F")
+    else q(z)
+  }, character(1)))
+}
+
+dot <- dot %>% mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
+  mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact. enz.", new_level)) %>%
+  mutate(new_level = gsub("MFS efflux pump","MFS efflux", new_level)) %>%
+  mutate(new_level = gsub("efflux pump","efflux", new_level)) %>%
+  mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) %>%
+  mutate(new_level = gsub("target-modifying enzyme","target-modification enz.", new_level)) %>%
+  #mutate(new_level = gsub("RIF-inact.", "RIF-inact.\nenz.",new_level)) %>%
+  mutate(new_level = gsub("antibiotic inactivation enzyme","AB inactivation enz.", new_level)) %>%
+  mutate(new_level = gsub("self-resistance", "self-resistance",new_level)) %>%
+  mutate(new_level = gsub("cell wall charge","cell wall charge", new_level)) %>%
+  mutate(new_level = gsub("self-resistance","self-resistance", new_level)) %>%
+  mutate(new_level = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", new_level)) %>%
+  mutate(new_level = gsub("host-dependent nutrient acquisition","nutrient acquisition", new_level)) %>%
+  mutate(new_level = gsub("permeability modulation","permeability mod.", new_level)) %>% 
+  mutate(new_level = gsub("antibiotic sequestration","AB sequestration", new_level)) %>% 
+  mutate(new_level = gsub("resistance by absence","RES by absence", new_level))
+
+fc_plot <- ggplot(dot %>% ungroup() %>% group_by(new_level) %>%
+                    filter(max(abs(log2fc)) >= 2),
+                  aes(x = abs(log2fc), shape = sign, y = tools_labels)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_hline(yintercept = 0.5, linewidth = 0.3) +
+  geom_point(aes(fill = tools_labels), size = 1.2, color = "black", stroke = 0.3) +
+  scale_shape_manual(name = NULL,
+                     values = c("Higher in unigenes" = 24,
+                                "Higher in short reads" = 25),
+                     labels = c("Higher in unigenes" = "Higher in\nunigenes",
+                                "Higher in short reads" = "Higher in\nshort reads")) +
+  scale_fill_manual(name = NULL,
+                    values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+  labs(x = "Absolute log2 fold-change\n(short reads / unigenes)", y = "") +
+  #scale_y_discrete(expand = expansion(add = 0.5), labels = function(x) parse(text = lab_fn_y(x))) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.03))) +
+  facet_grid(reorder(new_level, -abs(log2fc)) ~ ., switch = "y",
+             labeller = labeller(.rows = as_labeller(lab_fn_y, default = label_parsed))) +
+  theme1 +
+  theme(axis.text.y = element_blank(),
+        panel.border = element_blank(),
+        strip.placement = "outside",
+        strip.text.y.left = element_text(size = general_size, angle = 0, hjust = 1, color = "black"),
+        legend.position = "bottom",
+        legend.box = "vertical",
+        legend.title = element_blank(),
+        panel.spacing.x = unit(2, "pt")) +
+  guides(shape = guide_legend(nrow = 1, byrow = TRUE, order = 1),
+         fill  = guide_legend(nrow = 1, order = 2,
+                              override.aes = list(shape = 21, color = "black")))
+
+
+
+largestnewlevel <- dot %>% 
+  group_by(tool) %>%   
+  arrange(desc(abs(log2fc))) %>% 
+  filter(n_detected > 100) %>% 
+  slice_head(n = 5) %>% 
+    select(tool, new_level, n_detected) 
+
+n_hab <- abundance_tool_class_both_long %>% ungroup() %>%
+  distinct(tool, habitat, sample) %>% count(tool, habitat, name = "n_samples") %>%
+  mutate(habitat_label = paste0(habitat, " (n = ", scales::comma(n_samples), ")"))
+
+abun_dif_list = list()
+
+
+lab_fn <- function(x) {
+  italic_g <- c("rpoB", "bah", "mgt", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim", "vat", "mph", "qnr")
+  q <- function(s) encodeString(s, quote = '"')
+  two_lines <- function(w) {
+    if (length(w) == 1) return(q(w))
+    k <- ceiling(length(w) / 2)
+    paste0("atop(", q(paste(w[1:k], collapse = " ")), ", ", q(paste(w[-(1:k)], collapse = " ")), ")")
+  }
+  unname(vapply(x, function(z) {
+    if (z %in% italic_g) paste0("italic(", q(z), ")")
+    else if (z == "abcF") q("ABC-F")
+    else two_lines(strsplit(z, " ", fixed = TRUE)[[1]])
+  }, character(1)))
+}
+
+
+abundance_tool_class_both_long2 <- abundance_tool_class_both_long %>% mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
+  mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact. enz.", new_level)) %>%
+  mutate(new_level = gsub("MFS efflux pump","MFS efflux", new_level)) %>%
+  mutate(new_level = gsub("efflux pump","efflux", new_level)) %>%
+  mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) %>%
+  mutate(new_level = gsub("target-modifying enzyme","target-modification enz.", new_level)) %>%
+  #mutate(new_level = gsub("RIF-inact.", "RIF-inact.\nenz.",new_level)) %>%
+  mutate(new_level = gsub("antibiotic inactivation enzyme","AB inactivation enz.", new_level)) %>%
+  mutate(new_level = gsub("self-resistance", "self-resistance",new_level)) %>%
+  mutate(new_level = gsub("cell wall charge","cell wall charge", new_level)) %>%
+  mutate(new_level = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", new_level)) %>%
+  mutate(new_level = gsub("host-dependent nutrient acquisition","nutrient acquisition", new_level)) %>%
+  mutate(new_level = gsub("permeability modulation","permeability mod.", new_level)) %>% 
+  mutate(new_level = gsub("antibiotic sequestration","AB sequestration", new_level)) %>% 
+  mutate(new_level = gsub("resistance by absence","RES by absence", new_level)) 
+  
+
+abun_dif_list[[1]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
+  left_join(n_hab, by = c("habitat","tool")) %>%
+  filter(tool == "RGI-DIAMOND") %>% 
+  group_by(tool, new_level, tools_labels, texture, datainput) %>%
+  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "RGI-DIAMOND"]) %>% 
+  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
+  geom_boxplot_pattern(outliers = F, 
+                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
+                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+                       pattern_spacing = 0.05,
+                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
+  scale_pattern_manual(name = "",
+                       values = c("no" = "none", "yes" = "stripe"),
+                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
+  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[1],
+                                                    pattern = c("none", "stripe"),
+                                                    pattern_color = "black", pattern_fill = "black",
+                                                    pattern_size =  0.08,
+                                                    pattern_density = 0.4, pattern_spacing = 0.01))) +
+  scale_fill_manual(values = pal_7[c(1)]) +
+  facet_grid(tools_labels ~ new_level, scales = "free",
+             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
+  theme1 + theme(legend.position = "right") +
+  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
+  ylab("") +
+  xlab("Relative abundance") 
+
+
+abun_dif_list[[2]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
+  left_join(n_hab, by = c("habitat","tool")) %>%
+  filter(tool == "ResFinder") %>% 
+  group_by(tool, new_level, tools_labels, texture, datainput) %>%
+  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "ResFinder"]) %>% 
+  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
+  geom_boxplot_pattern(outliers = F, 
+                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
+                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+                       pattern_spacing = 0.05,
+                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
+  scale_pattern_manual(name = "",
+                       values = c("no" = "none", "yes" = "stripe"),
+                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
+  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[3],
+                                                                                   pattern = c("none", "stripe"),
+                                                                                   pattern_color = "black", pattern_fill = "black",
+                                                                                   pattern_size =  0.08,
+                                                                                   pattern_density = 0.4, pattern_spacing = 0.01))) +
+  scale_fill_manual(values = pal_7[c(3)]) +
+  facet_grid(tools_labels ~ new_level, scales = "free",
+             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
+  theme1 + theme(legend.position = "right") +
+  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
+  ylab("") +
+  xlab("Relative abundance") 
+
+abun_dif_list[[3]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
+  left_join(n_hab, by = c("habitat","tool")) %>%
+  filter(tool == "DeepARG") %>% 
+  group_by(tool, new_level, tools_labels, texture, datainput) %>%
+  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "DeepARG"]) %>% 
+  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
+  geom_boxplot_pattern(outliers = F, 
+                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
+                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+                       pattern_spacing = 0.05,
+                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
+  scale_pattern_manual(name = "",
+                       values = c("no" = "none", "yes" = "stripe"),
+                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
+  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[7],
+                                                                                   pattern = c("none", "stripe"),
+                                                                                   pattern_color = "black", pattern_fill = "black",
+                                                                                   pattern_size =  0.08,
+                                                                                   pattern_density = 0.4, pattern_spacing = 0.01))) +
+  scale_fill_manual(values = pal_7[c(7)]) +
+  facet_grid(tools_labels ~ new_level, scales = "free",
+             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
+  theme1 + theme(legend.position = "right") +
+  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
+  ylab("") +
+  xlab("Relative abundance") 
+
+
+
+p_class_habitat <- ((abun_dif_list[[1]] + theme(legend.position = "none") +xlab(""))/
+(abun_dif_list[[2]] + theme(legend.position = "none") + xlab("")) /
+(abun_dif_list[[3]] + theme(legend.position = "none"))) 
+
+#/
+#(plot_for_legend_abundance  | txt_plot)) + patchwork::plot_layout(heights = c(4,4,4,2))
+
+
+plot_class <- (((fc_plot + theme(legend.position = "none"))| p_class_habitat) + 
+                 patchwork::plot_layout(widths = c(3,5))) /
+((patchwork::wrap_elements(g_legend(fc_plot)) | (plot_for_legend_abundance | txt_plot)) +
+  patchwork::plot_layout(widths = c(3, 5))) + 
+  patchwork::plot_layout(heights = c(6,1))
+
+
+
+ggsave("short_reads/plots/difference_class.svg", plot_class, width = 180, height = 200, unit = "mm")
+ggsave("short_reads/plots/abundance_habitat_cor.svg", abundance_habitat, width = 180, height = 200, unit = "mm")
+
+
+
+
+################################################################################
+################################################################################
+################################################################################
+
+
+refdetected_sum2 <- refdetected %>%
+  select(sample, habitat, tool, tools_labels, nintergene, nonlysrgene, nonlyunigene,
+         nintercluster, nonlysrcluster, nonlyunicluster, nuncluster, nungene) %>%
+  mutate(pintergene   = nintergene / nungene,
+         punigene     = nonlyunigene / nungene,
+         psrgene      = nonlysrgene / nungene,
+         pintercluster = nintercluster / nuncluster,
+         punicluster   = nonlyunicluster / nuncluster,
+         psrcluster    = nonlysrcluster / nuncluster)
+
+refdetected_sum1 <- refdetected %>%
+  select(sample, habitat, tool, tools_labels, nintergene, nonlysrgene, nonlyunigene,
+         nintercluster, nonlysrcluster, nonlyunicluster) %>%
+  mutate(nunigene = nintergene + nonlyunigene,
+         nsr = nintergene + nonlysrgene,
+         nunigenecluster = nintercluster + nonlyunicluster,
+         nsrcluster = nintercluster + nonlysrcluster) 
+
+cor_lab2 <- refdetected_sum1 %>%
+  select(sample, habitat, tools_labels, nunigene, nsr) %>%
+  inner_join(refdetected_sum2 %>% select(sample, habitat, tools_labels, pintergene),
+             by = c("sample", "habitat", "tools_labels")) %>%
+  group_by(tools_labels, habitat) %>%
+  summarise(n = n(),
+            rho = if (n() >= 3) suppressWarnings(cor(nunigene, nsr, method = "spearman")) else NA_real_,
+            med = median(pintergene, na.rm = TRUE) * 100,
+            .groups = "drop") %>%
+  mutate(label = paste0("n = ", scales::comma(n),
+                        ifelse(is.na(rho), "", paste0("\n\u03c1 = ", formatC(rho, digits = 2, format = "f"))),
+                        "\n",  "J.I. = ", round(med), "%"))
+
+
+box_stats <- function(x) {
+  q <- quantile(x, c(.25, .5, .75), na.rm = TRUE); iqr <- q[3] - q[1]
+  tibble(w1 = min(x[x >= q[1] - 1.5 * iqr], na.rm = TRUE), q25 = q[1], med = q[2], q75 = q[3],
+         w2 = max(x[x <= q[3] + 1.5 * iqr], na.rm = TRUE))
+}
+
+bx <- refdetected_sum1 %>%
+  pivot_longer(c(nunigene, nsr), names_to = "inputdata", values_to = "n") %>%
+  mutate(inputdata = recode(inputdata, nsr = "short reads", nunigene = "unigenes"),
+         texture = ifelse(inputdata == "short reads", "yes", "no")) %>%
+  group_by(habitat, tools_labels, inputdata, texture) %>%
+  reframe(box_stats(n))
+
+txt <- cor_lab2 %>%
+  left_join(bx %>% group_by(tools_labels) %>% summarise(wmax = max(w2), .groups = "drop"),
+            by = "tools_labels")
+
+
+bx <- bx %>% 
+  mutate(habitat = gsub(" ", "\n", habitat))
+
+txt <- txt %>% 
+  mutate(habitat = gsub(" ", "\n", habitat))
+
+
+
+ref_genes_plot <- ggplot(bx, aes(x = inputdata, fill = tools_labels, pattern = texture)) +
+  geom_boxplot_pattern(aes(ymin = w1, lower = q25, middle = med, upper = q75, ymax = w2),
+                       stat = "identity",
+                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+                       pattern_spacing = 0.05, pattern_size = 0.4, color = "black", linewidth = 0.3) +
+  geom_text(data = txt, aes(x = 1.5, y = wmax, label = label), inherit.aes = FALSE,
+            hjust = 0.5, vjust = 0, size = general_size / ggplot2::.pt) +
+  scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+  scale_pattern_manual(name = "", values = c("no" = "none", "yes" = "stripe"),
+                       labels = c("no" = "Unigenes", "yes" = "Short reads")) +
+  scale_x_discrete(expand = expansion(add = 0.6)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
+  facet_grid(tools_labels ~ habitat, scales = "free_y") +
+  theme1 +
+  theme(axis.text.x = element_blank(), legend.position = "none",
+        strip.text.y = element_blank()) +
+  xlab("") + ylab("Reference genes reported")
+
+
+
+coverage_plot <- short %>%
+  mutate(tools_labels = unname(tools_labels[tool])) %>%
+  ggplot(aes(x = coverage, color = tools_labels)) +
+  stat_ecdf(linewidth = 1) +
+  scale_color_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+  facet_grid(tools_labels ~ .) +
+  labs(x = "Coverage of \nreference gene (%)", y = "Cumulative proportion of hits") +
+  theme1 +
+  coord_cartesian(xlim = c(0, 103), expand = FALSE) +
+  ylab("Empirical Cumulative \nDistribution Function") 
+
+
+
+ref_genes_plots <- (ref_genes_plot | coverage_plot) + 
+  patchwork::plot_layout(widths = c(10,1))
+
+ggsave("short_reads/plots/ref_genes_plots.svg", ref_genes_plots, width = 180, height = 140, unit = "mm")
+
+# refdetected_sum2 %>%
+#   pivot_longer(c(pintergene, punigene, psrgene), names_to = "refgenes", values_to = "p") %>%
+#   mutate(refgenes = factor(recode(refgenes,
+#                                   punigene   = "only unigenes",
+#                                   pintergene = "intercept",
+#                                   psrgene    = "only short reads"),
+#                            levels = c("only unigenes", "intercept", "only short reads"))) %>%
+#   ggplot(aes(x = refgenes, y = p, fill = tools_labels)) +
+#   geom_boxplot(outliers = FALSE, linewidth = 0.3, width = 0.8) +
+#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+#   scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+#   facet_grid(tools_labels ~ habitat) +
+#   theme1 +
+#   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
+#         legend.position = "none") +
+#   xlab("") +
+#   ylab("Proportion of genes reported")
+
+
+# refdetected_sum1 %>%
+#   pivot_longer(c(nunigenecluster, nsrcluster), names_to = "inputdata", values_to = "n") %>%
+#   mutate(inputdata = recode(inputdata,
+#                             nsrcluster      = "short reads",
+#                             nunigenecluster = "unigenes"),
+#          texture = ifelse(inputdata == "short reads", "yes", "no")) %>%
+#   ggplot(aes(x = inputdata, y = n, fill = tools_labels, pattern = texture)) +
+#   geom_boxplot_pattern(outliers = F,
+#                        position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+#                        width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+#                        pattern_spacing = 0.05,
+#                        pattern_size = 0.4, color = "black", outlier.shape = NA, linewidth = 0.3) +
+#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+#   scale_pattern_manual(name = "",
+#                        values = c("no" = "none", "yes" = "stripe"),
+#                        labels = c("no" = "Unigenes", "yes" = "Short reads")) +
+#   facet_grid(tools_labels ~ habitat, scales = "free_y") +
+#   theme1 +
+#   theme(axis.text.x = element_blank(),
+#         legend.position = "none") +
+#   xlab("") +
+#   ylab("Reference clusters reported")
+
+
+# refdetected_sum2 %>%
+#   pivot_longer(c(pintercluster, punicluster, psrcluster), names_to = "refclusters", values_to = "p") %>%
+#   mutate(refclusters = factor(recode(refclusters,
+#                                      punicluster   = "only unigenes",
+#                                      pintercluster = "intercept",
+#                                      psrcluster    = "only short reads"),
+#                               levels = c("only unigenes", "intercept", "only short reads"))) %>%
+#   ggplot(aes(x = refclusters, y = p, fill = tools_labels)) +
+#   geom_boxplot(outliers = FALSE, linewidth = 0.3, width = 0.8) +
+#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+#   scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+#   facet_grid(tools_labels ~ habitat) +
+#   theme1 +
+#   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
+#         legend.position = "none") +
+#   xlab("") +
+#   ylab("Proportion of reference clusters reported")

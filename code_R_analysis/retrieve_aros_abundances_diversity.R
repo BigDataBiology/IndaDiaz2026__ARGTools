@@ -1626,10 +1626,18 @@ db_cluster <- db_cluster %>%
   mutate(gene_revised = ifelse(tool %in% c("abricate-argannot", "abricate-card","abricate-ncbi", "abricate-megares","abricate-resfinder"), 
                                sapply(strsplit(gene, split = "~~~", fixed = TRUE), `[`, 2),gene_revised)) %>%
   mutate(gene_revised = case_when(
-    tool == "abricate-argannot"  ~ sub("\\([^)]*\\)", "", gene_revised),
-    tool == "abricate-resfinder" ~ sub("_[0-9]+$", "", gene_revised),
+    tool %in% c("abricate-argannot", "abricate-resfinder") ~ paste(gene_revised, sapply(strsplit(gene, split = "~~~", fixed = TRUE), `[`, 3), sep = "_"),
+    tool %in% c("abricate-megares", "abricate-ncbi") ~ sapply(strsplit(gene, split = "~~~", fixed = TRUE), `[`, 3),
     TRUE ~ gene_revised
   ))
+
+
+extract_resfinder_accession <- function(x) {
+  refseq_style <- str_extract(x, "[A-Z]{1,4}_[0-9A-Za-z.]+$")
+  ifelse(!is.na(refseq_style), refseq_style, sub(".*_", "", x))
+}
+
+rf_key <- function(name, acc) paste0(sub("_.*", "", name), "_", sub("^[0-9]+_", "", acc))
 
 extract_resfinder_accession <- function(x) {
   refseq_style <- str_extract(x, "[A-Z]{1,4}_[0-9A-Za-z.]+$")
@@ -1637,17 +1645,12 @@ extract_resfinder_accession <- function(x) {
 }
 
 db_cluster <- db_cluster %>%
-  mutate(gene = trimws(gene)) %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder"), extract_resfinder_accession(gene), gene_revised)) %>%
-  mutate(gene_revised = ifelse(tool == "resfinder" & grepl("^fosA", gene), sub("_.*", "", gene), gene_revised)) %>% 
-  mutate(gene_revised = ifelse(tool %in% c("resfinder") & gene_revised == "Y15705", "1_Y15705", gene_revised)) %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder") & gene_revised == "Y15704", "1_Y15704", gene_revised))
+  mutate(gene = trimws(gene),
+         gene_revised = ifelse(tool == "resfinder", rf_key(gene, extract_resfinder_accession(gene)), gene_revised)) %>% 
+  mutate(gene_revised = ifelse(tool == "resfinder" & grepl("^fosA", gene), rf_key(sub("_.*", "", gene), extract_resfinder_accession(gene)), gene_revised)) %>% 
+  mutate(gene_revised = ifelse(tool %in% c("resfinder") & grepl("Y15705", gene_revised), sub("Y15705", "1_Y15705", gene_revised), gene_revised)) %>%
+  mutate(gene_revised = ifelse(tool %in% c("resfinder") & grepl("Y15704", gene_revised) , sub("Y15704", "1_Y15704", gene_revised), gene_revised)) 
 
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder"), trimws(extract_resfinder_accession(gene)), gene_revised))
-
-db_cluster$gene_revised[db_cluster$tool == "resfinder" & db_cluster$gene_revised == "Y15704"] <- "1_Y15704"
-db_cluster$gene_revised[db_cluster$tool == "resfinder" & db_cluster$gene_revised == "Y15705"] <- "1_Y15705"
 
 db_cluster <- db_cluster %>%
   mutate(gene_revised = ifelse(tool %in% "amrfinderplus", 
@@ -1666,22 +1669,24 @@ db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "rgi-card
 db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "amrfinderplus") %>% mutate(tool = "amrfinderplus.nt"))
 
 
+
 cluster_lookup_specs <- list(
   list(name = "abricate-argannot",
        query = lst$abricate.argannot.norm$query,
-       hit = lst$abricate.argannot.norm$gene),
+       hit = paste(lst$abricate.argannot.norm$V6, lst$abricate.argannot.norm$V13, sep = "_")),
   list(name = "abricate-megares",
        query = lst$abricate.megares.norm$query,
-       hit = lst$abricate.megares.norm$V6),
+       hit = lst$abricate.megares.norm$V13),
   list(name = "abricate-card",
        query = lst$abricate.card.norm$query,
        hit = lst$abricate.card.norm$V6),
   list(name = "abricate-ncbi",
        query = lst$abricate.ncbi.norm$query,
-       hit = lst$abricate.ncbi.norm$V6),
+       hit = lst$abricate.ncbi.norm$V13),
   list(name = "abricate-resfinder",
        query = lst$abricate.resfinder.norm$query,
-       hit = lst$abricate.resfinder.norm$gene),
+       hit = paste(lst$abricate.resfinder.norm$V6, 
+                   lst$abricate.resfinder.norm$V13, sep = "_")),
   list(name = "deeparg",
        query = lst$deeparg.norm$query,
        hit = lst$deeparg.norm$best.hit),
@@ -1699,7 +1704,7 @@ cluster_lookup_specs <- list(
        hit = lst$rgi.diamond$Model_ID),
   list(name = "resfinder",
        query = lst$resfinder.norm$query,
-       hit = lst$resfinder.norm$Accession.no.),
+       hit = paste(lst$resfinder.norm$gene, lst$resfinder.norm$Accession.no., sep = "_")),
   list(name = "amrfinderplus",
        query = lst$amrfinder.norm.prot$query,
        hit = lst$amrfinder.norm.prot$Closest.reference.accession),
@@ -1826,12 +1831,36 @@ saveRDS(unigenes %>% filter(query %in% genes_right_habitat),
 write.csv(unigenes %>% filter(query %in% genes_right_habitat), 
           file = gzfile("code_R_analysis/output_abundance_diversity_resistome/unigenes_per_tool.csv.gz"), row.names = F)
 
+write.csv(db_cluster, file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv", row.names = F)
+
 # function to aggregate the abundance to the class level
+
+# abundance_parent <- function(abund_df, d) {
+#   Y <- abund_df %>%
+#     inner_join(
+#       d %>% select(query,  new_level),
+#       by = c("X" = "query"))
+#   
+#   tool_name <- d$tool[1]
+#   
+#   Y_new_level <- Y %>%
+#     group_by(sample, new_level) %>%
+#     summarise(
+#       normed10m = sum(normed10m),
+#       distinct_unigenes_rarefied = n_distinct(X[rarified_count > 0]),
+#       distinct_unigenes_raw = n_distinct(X),
+#       .groups = "drop") %>%
+#     mutate(tool = tool_name, gene = new_level, aggregation = "new_level") %>%
+#     select(sample, gene, aggregation, tool, normed10m,
+#            distinct_unigenes_rarefied, distinct_unigenes_raw, new_level)
+#   
+#   return(Y_new_level)
+# }
 
 abundance_parent <- function(abund_df, d) {
   Y <- abund_df %>%
     inner_join(
-      d %>% select(query,  new_level),
+      d %>% select(query, new_level),
       by = c("X" = "query"))
   
   tool_name <- d$tool[1]
@@ -1842,54 +1871,77 @@ abundance_parent <- function(abund_df, d) {
       normed10m = sum(normed10m),
       distinct_unigenes_rarefied = n_distinct(X[rarified_count > 0]),
       distinct_unigenes_raw = n_distinct(X),
+      unigenes_rarefied = list(sort(unique(X[rarified_count > 0]))),
+      unigenes_raw = list(sort(unique(X))),
       .groups = "drop") %>%
     mutate(tool = tool_name, gene = new_level, aggregation = "new_level") %>%
     select(sample, gene, aggregation, tool, normed10m,
-           distinct_unigenes_rarefied, distinct_unigenes_raw, new_level)
+           distinct_unigenes_rarefied, distinct_unigenes_raw,
+           unigenes_rarefied, unigenes_raw, new_level)
   
   return(Y_new_level)
 }
 
 
 # calculate the abundance and diversity for all genes and habitats by tool.
-abundance_other_aggregation <- function(abund_df, d, level_of_aggregation) {
-  Y <- abund_df %>%
-    inner_join(
-      d %>% select(query, new_level, all_of(level_of_aggregation)),
-      by = c("X" = "query"))
-  
-  tool_name <- d$tool[1]
-  
-  Y_agg <- Y %>%
-    select(sample, new_level, X, rarified_count, normed10m,
-           all_of(level_of_aggregation)) %>%
-    pivot_longer(cols = all_of(level_of_aggregation),
-                 names_to = "aggregation", values_to = "gene") %>%
-    group_by(sample, new_level, aggregation, gene) %>%
-    summarise(
-      normed10m = sum(normed10m),
-      distinct_unigenes_rarefied = n_distinct(X[rarified_count > 0]),
-      distinct_unigenes_raw = n_distinct(X),
-      .groups = "drop") %>%
-    mutate(tool = tool_name) %>%
-    select(sample, new_level, gene, aggregation, tool, normed10m,
-           distinct_unigenes_rarefied, distinct_unigenes_raw)
-  
-  return(Y_agg)
-}
+# abundance_other_aggregation <- function(abund_df, d, level_of_aggregation) {
+#   Y <- abund_df %>%
+#     inner_join(
+#       d %>% select(query, new_level, all_of(level_of_aggregation)),
+#       by = c("X" = "query"))
+#   
+#   tool_name <- d$tool[1]
+#   
+#   Y_agg <- Y %>%
+#     select(sample, new_level, X, rarified_count, normed10m,
+#            all_of(level_of_aggregation)) %>%
+#     pivot_longer(cols = all_of(level_of_aggregation),
+#                  names_to = "aggregation", values_to = "gene") %>%
+#     group_by(sample, new_level, aggregation, gene) %>%
+#     summarise(
+#       normed10m = sum(normed10m),
+#       distinct_unigenes_rarefied = n_distinct(X[rarified_count > 0]),
+#       distinct_unigenes_raw = n_distinct(X),
+#       .groups = "drop") %>%
+#     mutate(tool = tool_name) %>%
+#     select(sample, new_level, gene, aggregation, tool, normed10m,
+#            distinct_unigenes_rarefied, distinct_unigenes_raw)
+#   
+#   return(Y_agg)
+# }
 
 # abundance per gene class
+
 lst_abundance_diversity <- bind_rows(lapply(lst, function(d) abundance_parent(args_abundances, d)))
+lst_abundance_diversity0 <- lst_abundance_diversity
 
 lst_abundance_diversity <- lst_abundance_diversity %>% 
   mutate(habitat = metadata$habitat[match(sample, metadata$sample_id)]) %>% 
   mutate(abundance = normed10m/10) %>% 
   rename(richness = distinct_unigenes_rarefied, richness_no_rarified = distinct_unigenes_raw) %>% 
-  select(c(sample, gene, aggregation, tool, abundance, richness, richness_no_rarified, new_level))
+  select(c(sample, gene, aggregation, tool, abundance, richness, richness_no_rarified, new_level,
+           unigenes_rarefied, unigenes_raw))
 
-saveRDS(lst_abundance_diversity, file = "code_R_analysis/output_abundance_diversity_resistome/abundance_diversity.rds", compress = T)
-write.csv(lst_abundance_diversity, file = gzfile("code_R_analysis/output_abundance_diversity_resistome/abundance_diversity.csv.gz"), row.names = F)
+saveRDS(lst_abundance_diversity %>% 
+          select(-c(unigenes_rarefied, unigenes_raw)), 
+        file = "code_R_analysis/output_abundance_diversity_resistome/abundance_diversity.rds", 
+        compress = T)
+write.csv(lst_abundance_diversity %>% 
+            select(-c(unigenes_rarefied, unigenes_raw)), 
+          file = gzfile("code_R_analysis/output_abundance_diversity_resistome/abundance_diversity.csv.gz"), 
+          row.names = F)
 
+saveRDS(lst_abundance_diversity %>% 
+          select(c(sample,  tool, unigenes_rarefied, unigenes_raw)), 
+        file = "code_R_analysis/output_abundance_diversity_resistome/unigenes_per_sample.rds", 
+        compress = T)
+
+#lst_abundance_diversity %>%
+#  select(sample, tool, unigenes_rarefied, unigenes_raw) %>%
+#  mutate(across(c(unigenes_rarefied, unigenes_raw),
+#                ~ vapply(.x, paste, character(1), collapse = ";"))) %>%
+#  write.csv(file = gzfile("code_R_analysis/output_abundance_diversity_resistome/unigenes_per_sample.csv.gz"),
+#            row.names = FALSE)
 
 
 # lst_abundance_diversity_rank_aro <- bind_rows(

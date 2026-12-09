@@ -135,3 +135,22 @@ are gitignored.
   files instead.
 
 
+# Output
+
+## RGI (allele table, all columns):
+
+`awk -F'\t' -v OFS='\t' 'BEGIN{ while(("find . -mindepth 3 -maxdepth 3 -path \"./*/rgi/sample.bwt.allele_mapping_data.txt.gz\" 2>/dev/null" | getline f)>0){ split(f,p,"/"); s=p[2]; cmd="gzip -dc \"" f "\""; nr=0; while((cmd | getline line)>0){ nr++; n=split(line,a,"\t"); if(nr==1){ k=0; for(i=1;i<=n;i++){ keep[++k]=i; h[k]=a[i] } if(!hdr){ printf "sample\ttool"; for(j=1;j<=k;j++) printf "\t%s",h[j]; printf "\n"; hdr=1 } continue } printf "%s\trgi",s; for(j=1;j<=k;j++) printf "\t%s",a[keep[j]]; printf "\n" } close(cmd) } }' > rgi_allele_all.tsv`
+
+`awk -F'\t' -v OFS='\t' 'BEGIN{ while(("find . -mindepth 3 -maxdepth 3 -path \"./*/rgi/sample.bwt.gene_mapping_data.txt.gz\" 2>/dev/null" | getline f)>0){ split(f,p,"/"); s=p[2]; cmd="gzip -dc \"" f "\""; nr=0; while((cmd | getline line)>0){ nr++; n=split(line,a,"\t"); if(nr==1){ k=0; for(i=1;i<=n;i++){ keep[++k]=i; h[k]=a[i] } if(!hdr){ printf "sample\ttool"; for(j=1;j<=k;j++) printf "\t%s",h[j]; printf "\n"; hdr=1 } continue } printf "%s\trgi",s; for(j=1;j<=k;j++) printf "\t%s",a[keep[j]]; printf "\n" } close(cmd) } }' > rgi_gene_all.tsv`
+
+## ResFinder (json output to tsv):
+
+`ls */resfinder/sample.json.gz > json_list.txt
+python3 resfinder_json_to_tsv.py resfinder_hits.tsv.gz @json_list.txt`
+
+## DeepARG (merged.quant, no header in the file, so the column names are my inference):
+
+`awk -F'\t' -v OFS='\t' 'BEGIN{ print "sample","tool","gene","class","reads","covered_aa","gene_length_aa","covered_fraction"; while(("find . -mindepth 3 -maxdepth 3 -path \"./*/deeparg/*.mapping.ARG.merged.quant.gz\" 2>/dev/null" | getline f)>0){ split(f,p,"/"); cmd="gzip -dc \"" f "\""; while((cmd | getline line)>0){ split(line,a,"\t"); print p[2],"deeparg",a[1],a[2],a[3],a[4],a[5],a[6] } close(cmd) } }' > deeparg_all.tsv`
+
+`awk -F'\t' -v OFS='\t' 'BEGIN{ print "sample","tool","gene","class","reads","aligned_aa","best_hit","hit_gene","identity"; while(("find . -mindepth 3 -maxdepth 3 -path \"./*/deeparg/*.mapping.ARG.gz\" 2>/dev/null" | getline f)>0){ split(f,p,"/"); cmd="gzip -dc \"" f "\""; delete cnt; delete aln; delete cls; delete idw; while((cmd | getline line)>0){ if(line ~ /^#/ || line == "") continue; k=split(line,a,"\t"); if(k<12) continue; key=toupper(a[1]) "\t" a[6]; cnt[key]+=a[12]; aln[key]+=a[9]; cls[key]=a[5]; idw[key]+=a[8]*a[12] } close(cmd); for(key in cnt){ split(key,b,"\t"); split(b[2],h,"|"); print p[2],"deeparg",b[1],cls[key],cnt[key],aln[key],b[2],toupper(h[3]),idw[key]/cnt[key] } } }' > deeparg_map_all.tsv`
+

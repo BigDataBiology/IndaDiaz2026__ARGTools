@@ -365,69 +365,14 @@ unigenes <- tibble(readRDS(file = "code_R_analysis/output_abundance_diversity_re
   filter(tool %in% basic_tools)
 
 ## database_clusters
-db_cluster <- read.delim("db_cluster/nested_with_coverage_out/nested_cluster_membership.tsv") 
 
-
-db_cluster <- db_cluster %>% mutate(tool = sapply(strsplit(protein_id, split = "@@@"), function(x) x[1]),
-                                    gene = sapply(strsplit(protein_id, split = "@@@"), function(x) x[2])) %>% 
-  mutate(tool = factor(tool_map[tool], levels = basic_tools)) 
-
-
-db_cluster <- db_cluster %>% mutate(tool = sapply(strsplit(protein_id, split = "@@@"), function(x) x[1]),
-                                    gene = sapply(strsplit(protein_id, split = "@@@"), function(x) x[2]))
-
-norm_prime <- function(x) {
-  x <- gsub("###", "'", x, fixed = TRUE)
-  x <- gsub("\u2019", "'", x, fixed = TRUE)
-  x <- gsub("\u2032", "'", x, fixed = TRUE)
-  trimws(x)
-}
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% "rgi-card", 
-                               as.numeric(sub(".*\\|ID:([0-9]+)\\|.*", "\\1", gene)),
-                               NA))
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% c("abricate-argannot", "abricate-card","abricate-ncbi", "abricate-megares","abricate-resfinder"), 
-                               sapply(strsplit(gene, split = "~~~", fixed = TRUE), `[`, 2),gene_revised)) %>%
-  mutate(gene_revised = case_when(
-    tool == "abricate-argannot"  ~ sub("\\([^)]*\\)", "", gene_revised),
-    tool == "abricate-resfinder" ~ sub("_[0-9]+$", "", gene_revised),
-    TRUE ~ gene_revised
-  ))
-
-extract_resfinder_accession <- function(x) {
-  refseq_style <- str_extract(x, "[A-Z]{1,4}_[0-9A-Za-z.]+$")
-  ifelse(!is.na(refseq_style), refseq_style, sub(".*_", "", x))
-}
-
-db_cluster <- db_cluster %>%
-  mutate(gene = trimws(gene)) %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder"), extract_resfinder_accession(gene), gene_revised)) %>%
-  mutate(gene_revised = ifelse(tool == "resfinder" & grepl("^fosA", gene), sub("_.*", "", gene), gene_revised)) %>% 
-  mutate(gene_revised = ifelse(tool %in% c("resfinder") & gene_revised == "Y15705", "1_Y15705", gene_revised)) %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder") & gene_revised == "Y15704", "1_Y15704", gene_revised))
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% c("resfinder"), trimws(extract_resfinder_accession(gene)), gene_revised))
-
-db_cluster$gene_revised[db_cluster$tool == "resfinder" & db_cluster$gene_revised == "Y15704"] <- "1_Y15704"
-db_cluster$gene_revised[db_cluster$tool == "resfinder" & db_cluster$gene_revised == "Y15705"] <- "1_Y15705"
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% "amrfinderplus", 
-                               sapply(strsplit(gene, split = "|", fixed = TRUE), function(x) x[2]),
-                               gene_revised))
-
-db_cluster <- db_cluster %>%
-  mutate(gene_revised = ifelse(tool %in% "deeparg", gene, gene_revised))
-
-db_cluster <- db_cluster %>% mutate(gene_revised = ifelse(tool %in% "fargene", norm_prime(gene), gene_revised))
 
 db_cluster$tool <- as.vector(tag_to_tool[db_cluster$tool])
 
 write.csv(db_cluster, file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv", row.names = F)
+
+db_cluster <- read_csv(file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv")
+
 #db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "deeparg") %>% mutate(tool = "deeparg-aa"))
 #db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "fargene") %>% mutate(tool = "fargene.prot"))
 #db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "rgi-card") %>% mutate(tool = "rgi-blast"))
