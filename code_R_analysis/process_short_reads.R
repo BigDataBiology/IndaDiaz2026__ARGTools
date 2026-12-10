@@ -1728,6 +1728,7 @@ ref_genes_plots2 <- patchwork::wrap_plots(
     patchwork::wrap_plots(fgplot + ggtitle("c") + theme(strip.text.x = element_blank(), legend.position = "none"), 
                           alignfg_plot + ggtitle("d"),
                           nrow = 1, widths = c(10, 1)), ncol = 1, heights = c(3, 1)),
+  plot_for_legend_abundance,
   ncol = 1, heights = c(10, 1))
 
 
