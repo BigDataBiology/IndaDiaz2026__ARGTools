@@ -154,3 +154,16 @@ python3 resfinder_json_to_tsv.py resfinder_hits.tsv.gz @json_list.txt`
 
 `awk -F'\t' -v OFS='\t' 'BEGIN{ print "sample","tool","gene","class","reads","aligned_aa","best_hit","hit_gene","identity"; while(("find . -mindepth 3 -maxdepth 3 -path \"./*/deeparg/*.mapping.ARG.gz\" 2>/dev/null" | getline f)>0){ split(f,p,"/"); cmd="gzip -dc \"" f "\""; delete cnt; delete aln; delete cls; delete idw; while((cmd | getline line)>0){ if(line ~ /^#/ || line == "") continue; k=split(line,a,"\t"); if(k<12) continue; key=toupper(a[1]) "\t" a[6]; cnt[key]+=a[12]; aln[key]+=a[9]; cls[key]=a[5]; idw[key]+=a[8]*a[12] } close(cmd); for(key in cnt){ split(key,b,"\t"); split(b[2],h,"|"); print p[2],"deeparg",b[1],cls[key],cnt[key],aln[key],b[2],toupper(h[3]),idw[key]/cnt[key] } } }' > deeparg_map_all.tsv`
 
+
+## fARGene (reads in all_retrieved_1 and _2 per model folder and ORF, NA if unreadable):
+
+`mkdir -p fg_parts; for m in $(find . -mindepth 3 -maxdepth 3 -type d -path "./*/fargene/*" | awk -F/ '{print $4}' | sort -u); do awk -F'\t' -v OFS='\t' -v m="$m" 'BEGIN{ while(("find . -mindepth 3 -maxdepth 3 -type d -path \"./*/fargene/" m "\" 2>/dev/null" | getline d)>0){ split(d,p,"/"); for(r=1;r<=2;r++){ f=d "/retrievedFragments/all_retrieved_" r ".fastq.gz"; n="NA"; if(system("test -r \"" f "\"")==0){ cmd="gzip -dc \"" f "\" 2>/dev/null | wc -l"; if((cmd | getline x)>0) n=x/4; close(cmd) } c[r]=n } print p[2],"fargene",p[4],c[1],c[2] } }' > fg_parts/$m.tsv & done; wait; { printf 'sample\ttool\tmodel\treads_R1\treads_R2\n'; cat fg_parts/*.tsv; } > fargene_all.tsv; wc -l fargene_all.tsv`
+
+
+`find . -path '*/fargene/*/predictedGenes/predicted-orfs.fasta.gz' | while read -r f; do gzip -dc "$f" | awk -v p="$(echo "$f" | awk -F/ '{print $(NF-4) "@@@" $(NF-2) "@@@"}')" '/^>/ {print ">" p substr($0,2); next} {print}'; done > fargene.fasta`
+
+`{ printf 'sample\tclass\tn_orfs\n'; grep '^>' fargene.fasta | awk -F'@@@' '{ n[substr($1,2) "\t" $2]++ } END { for (k in n) print k "\t" n[k] }' | sort -k1,1 -k2,2; } > fargene_orfs.tsv`
+
+`diamond makedb --in fargene_hits.faa -d unigene_db && diamond blastx -q /work/microbiome/users/luispedro/work/IndaDiaz2026__ARGTools/short_reads/output/fargene.fasta -d unigene_db -e 1e-5 -k 1 -p 8 -f 6 qseqid sseqid pident length qlen slen qstart qend sstart send evalue bitscore qcovhsp -o fargene_orfs_from_short_reads_vs_unigenes.tsv`
+
+

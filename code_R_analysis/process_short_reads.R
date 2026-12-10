@@ -788,9 +788,11 @@ fargene2ARO <- c(
   tet_enzyme   = "ARO:3000036",
   tet_rpg      = "ARO:0000002")
 
+fargene$original_name <- fargene$sample
+fargene$sample <- metadata1$sample_id[match(fargene$original_name, metadata1$original_name)]
 fargene$ARO <- unname(fargene2ARO[fargene$model])
 fargene$new_level <- ARO_all$new_level[match(fargene$ARO, ARO_all$Parent_ID)]
-
+fargene$habitat <- metadata$habitat[match(fargene$sample, metadata$sample_id)]
 
 ################################################################################################
 # 10. One table for the three tools (replaces the old section 10)
@@ -814,9 +816,9 @@ short <- bind_rows(
                                aro_term = ARO_term,
                                depth = depth, length_bp = ref_seq_length, ARO,
                                coverage = coverage),
-  fargene %>% filter(!is.na(reads_R1)) %>% transmute(sample, tool = "fARGene", gene = new_level, 
+  fargene %>% filter(!is.na(reads_R1), !is.na(reads_R2)) %>% transmute(sample, tool = "fARGene", gene = new_level, 
                         aro_term = ARO,
-                        depth = reads_R1, length_bp = NA, ARO,
+                        depth = reads_R1 + reads_R2, length_bp = NA, ARO,
                         coverage = NA)) %>%
   filter(!is.na(sample))
 
@@ -1615,14 +1617,120 @@ coverage_plot <- short %>%
   coord_cartesian(xlim = c(0, 103), expand = FALSE) +
   ylab("Empirical Cumulative \nDistribution Function") 
 
+coverage_plot2 <- short %>%
+  mutate(tools_labels = unname(tools_labels[tool])) %>%
+  ggplot(aes(x = coverage, fill = tools_labels)) +
+  geom_histogram(binwidth = 2, color = "black", linewidth = 0.2) +
+  scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+  facet_grid(tools_labels ~ ., scales = "free_y") +
+  labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Number of hits") +
+  theme1 +
+  coord_cartesian(xlim = c(0, 103), expand = FALSE)
+
+srfargene <- read.delim("short_reads/results/fargene_orfs.tsv")
+srfargene$ARO <- unname(fargene2ARO[srfargene$class])
+srfargene$new_level <- ARO_all$new_level[match(srfargene$ARO, ARO_all$Parent_ID)]
+srfargene$original_name <- srfargene$sample
+srfargene$sample <- metadata1$sample_id[match(srfargene$original_name, metadata1$original_name)]
+srfargene$habitat <- metadata1$habitat[match(srfargene$sample, metadata1$sample_id)]
+
+fg_number_genes <- abundance_class %>% filter(tool %in% "fARGene") %>% 
+  filter(sample %in% fargene$sample) %>%
+  mutate(new_level = gene) %>% 
+  select(sample, tool, habitat, new_level, richness_no_rarified, tools_labels, texture) %>% 
+  rename(n = richness_no_rarified) %>% 
+  filter(sample %in% fargene$sample) %>% 
+  mutate(inputdata = "Unigenes") %>% 
+  bind_rows(srfargene %>% 
+              filter(sample %in% fargene$sample) %>% 
+              select(-c(ARO, class, original_name)) %>% 
+              rename(n = n_orfs) %>% 
+              mutate(tools_labels = "fARGene", texture = "yes") %>% 
+              mutate(inputdata = "Short reads"))
+  
+
+fg <- fg_number_genes %>% group_by(sample, habitat, inputdata, texture) %>% summarise(n = sum(n), .groups = "drop") %>%
+  tidyr::complete(tidyr::nesting(sample, habitat), inputdata, fill = list(n = 0)) %>%
+  mutate(habitat = gsub(" ", "\n", habitat)) %>% 
+  mutate(texture = ifelse(inputdata %in% "Short reads", "no", "yes"))
+
+
+fgplot <- ggplot(fg, aes(x = inputdata, y = n, pattern = inputdata)) +
+  geom_boxplot_pattern(outliers = FALSE, fill = pal_7[6],
+                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+                       pattern_spacing = 0.05, pattern_size = 0.4, color = "black", linewidth = 0.3) +
+  geom_text(data = fg %>% pivot_wider(id_cols = c(sample, habitat), names_from = inputdata,
+                                      values_from = n, values_fill = 0) %>%
+              group_by(habitat) %>%
+              summarise(label = paste0("n = ", scales::comma(n()),
+                                       "\n\u03c1 = ", formatC(cor(Unigenes, `Short reads`, method = "spearman"),
+                                                              digits = 2, format = "f"))),
+            aes(x = 1.5, y = Inf, label = label), inherit.aes = FALSE,
+            vjust = 1.1, size = general_size / ggplot2::.pt) +
+  scale_pattern_manual(values = c("Unigenes" = "none", "Short reads" = "stripe")) +
+  scale_x_discrete(expand = expansion(add = 0.6)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.3))) +
+  facet_grid(. ~ habitat) +
+  theme1 +
+  theme(axis.text.x = element_blank(), legend.position = "none") +
+  xlab("") + ylab("fARGene genes reported")
+
+leg_fg <- ggplot(data.frame(y = c(2, 1), pat = c("none", "stripe"),
+                            lab = c("Unigenes", "Assembled genes from short reads"))) +
+  geom_tile_pattern(aes(x = 1, y = y, pattern = pat), fill = pal_7[6], color = "black",
+                    pattern_color = "black", pattern_fill = "black",
+                    pattern_density = 0.05, pattern_spacing = 0.08, pattern_angle = 45,
+                    width = 0.5, height = 0.4, linewidth = 0.15) +
+  geom_text(aes(x = 1.4, y = y, label = lab), hjust = 0, size = general_size / ggplot2::.pt) +
+  scale_pattern_identity() +
+  coord_cartesian(xlim = c(0.6, 6), ylim = c(0.5, 2.5)) +
+  theme_void()
+
+fgplot / leg_fg + patchwork::plot_layout(heights = c(10, 1))
+
+
+
+alignfg <- read.delim("short_reads/results/fargene_orfs_from_short_reads_vs_unigenes.tsv",header = F)
+names(alignfg) <- c("qseqid", "sseqid", "pident", "length", "qlen", "slen", "qstart", "qend", "sstart", "send", "evalue", "bitscore", "qcovhsp")
+head(alignfg)
+hist(alignfg$pident)
+
+alignfg_plot <- alignfg %>% mutate(tools_labels = "fARGene") %>% 
+  ggplot(aes(x = pident)) +
+  stat_ecdf(linewidth = 1, color = pal_7[6]) +
+  facet_grid(tools_labels ~ .) +
+  labs(x = "Identity of assembled ORF \nfrom short reads to\nARGs from unigenes (%)", y = "Cumulative proportion of hits") +
+  theme1 +
+  coord_cartesian(xlim = c(min(alignfg$pident)-1, 101), expand = FALSE) +
+  ylab("Empirical Cumulative \nDistribution Function") +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
+           label = paste0("n = ", scales::comma(nrow(alignfg)), " genes"),
+           size = general_size / ggplot2::.pt) 
+
+alignfg_plot2 <- alignfg %>% mutate(tools_labels = "fARGene") %>%
+  ggplot(aes(x = pident)) +
+  geom_histogram(binwidth = 1, fill = pal_7[6], color = "black", linewidth = 0.2) +
+  facet_grid(tools_labels ~ .) +
+  labs(x = "Identity of assembled ORF \nfrom short reads to\nARGs from unigenes (%)",
+       y = "Number of assembled ORFs") +
+  theme1 +
+  coord_cartesian(xlim = c(min(alignfg$pident) - 1, 101), expand = FALSE)
 
 
 ref_genes_plots <- (((ref_genes_plot + ggtitle("a"))  | 
                       (coverage_plot + ggtitle("b"))) + 
-  patchwork::plot_layout(widths = c(10,1))) /
-  plot_for_legend_abundance + patchwork::plot_layout(heights = c(10,1))
+  patchwork::plot_layout(widths = c(10,1)))
 
-ggsave("short_reads/plots/ref_genes_plots.svg", ref_genes_plots, width = 180, height = 140, unit = "mm")
+ref_genes_plots2 <- patchwork::wrap_plots(
+  patchwork::wrap_plots(
+  ref_genes_plots,
+    patchwork::wrap_plots(fgplot + theme(strip.text.x = element_blank(), legend.position = "none"), alignfg_plot,
+                          nrow = 1, widths = c(10, 1)), ncol = 1, heights = c(3, 1)),
+  ncol = 1, heights = c(10, 1))
+
+
+ggsave("short_reads/plots/ref_genes_plots_with_fargene.svg", ref_genes_plots, width = 180, height = 140, unit = "mm")
 
 # refdetected_sum2 %>%
 #   pivot_longer(c(pintergene, punigene, psrgene), names_to = "refgenes", values_to = "p") %>%
