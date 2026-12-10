@@ -1705,7 +1705,7 @@ alignfg_plot <- alignfg %>% mutate(tools_labels = "fARGene") %>%
   coord_cartesian(xlim = c(min(alignfg$pident)-1, 101), expand = FALSE) +
   ylab("Empirical Cumulative \nDistribution Function") +
   annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
-           label = paste0("n = ", scales::comma(nrow(alignfg)), " genes"),
+           label = paste0("n = ", scales::comma(nrow(alignfg)), "\ngenes"),
            size = general_size / ggplot2::.pt) 
 
 alignfg_plot2 <- alignfg %>% mutate(tools_labels = "fARGene") %>%
@@ -1730,7 +1730,7 @@ ref_genes_plots2 <- patchwork::wrap_plots(
   ncol = 1, heights = c(10, 1))
 
 
-ggsave("short_reads/plots/ref_genes_plots_with_fargene.svg", ref_genes_plots, width = 180, height = 140, unit = "mm")
+ggsave("short_reads/plots/ref_genes_plots_with_fargene.svg", ref_genes_plots2, width = 180, height = 180, unit = "mm")
 
 # refdetected_sum2 %>%
 #   pivot_longer(c(pintergene, punigene, psrgene), names_to = "refgenes", values_to = "p") %>%
