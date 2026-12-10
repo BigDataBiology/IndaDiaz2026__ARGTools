@@ -1205,7 +1205,7 @@ plots_all <- list(
   abu_plots[[2]],  abu_plots[[7]],  abu_plots[[11]],
   abu_plots[[3]] + ylab("Abundance"), abu_plots[[8]], abu_plots[[12]],
   abu_plots[[4]],  abu_plots[[9]],  abu_plots[[13]],
-  abu_plots[[5]],  plot_for_legend_abundance / txt_plot,  cor_habitat_plot + ggtitle("b") + theme(legend.position = "none"))
+  abu_plots[[5]],  plot_for_legend_abundance / txt_plot)
 
 abundance_habitat_final <- patchwork::wrap_plots(plots_all, ncol = 3)
 
@@ -1307,6 +1307,7 @@ dot <- dot %>% mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
   mutate(new_level = gsub("resistance by absence","RES by absence", new_level))
 
 fc_plot <- ggplot(dot %>% ungroup() %>% group_by(new_level) %>%
+                    filter(!tool %in% "fARGene") %>% 
                     filter(max(abs(log2fc)) >= 2),
                   aes(x = abs(log2fc), shape = sign, y = tools_labels)) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
@@ -1501,7 +1502,7 @@ abun_dif_list[[4]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
 
 p_class_habitat <- ((abun_dif_list[[1]] + ggtitle("b") + theme(legend.position = "none") +xlab(""))/
 (abun_dif_list[[2]] + theme(legend.position = "none") + xlab("")) /
-  (abun_dif_list[[4]] + theme(legend.position = "none") + xlab("")) /
+  #(abun_dif_list[[4]] + theme(legend.position = "none") + xlab("")) /
 (abun_dif_list[[3]] + theme(legend.position = "none"))) 
 
 #/
@@ -1513,7 +1514,6 @@ plot_class <- (((fc_plot + ggtitle("a") + theme(legend.position = "none"))| p_cl
 ((patchwork::wrap_elements(g_legend(fc_plot)) | (plot_for_legend_abundance | txt_plot)) +
   patchwork::plot_layout(widths = c(3, 5))) + 
   patchwork::plot_layout(heights = c(6,1))
-
 
 
 
@@ -1725,7 +1725,8 @@ ref_genes_plots <- (((ref_genes_plot + ggtitle("a"))  |
 ref_genes_plots2 <- patchwork::wrap_plots(
   patchwork::wrap_plots(
   ref_genes_plots,
-    patchwork::wrap_plots(fgplot + theme(strip.text.x = element_blank(), legend.position = "none"), alignfg_plot,
+    patchwork::wrap_plots(fgplot + ggtitle("c") + theme(strip.text.x = element_blank(), legend.position = "none"), 
+                          alignfg_plot + ggtitle("d"),
                           nrow = 1, widths = c(10, 1)), ncol = 1, heights = c(3, 1)),
   ncol = 1, heights = c(10, 1))
 
