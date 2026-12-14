@@ -748,6 +748,32 @@ rm(new_level, even_vals, odd_vals)
 
 ARO_all <- ARO_all %>% mutate(new_level = new_level_df$new[match(Parent_Label, new_level_df$old)])
 
+# ARO and gene classes
+
+ARO_all2 <- ARO_all %>% 
+  mutate(gene_class = new_level) %>%
+  mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
+  mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact.", new_level)) %>%
+  mutate(new_level = gsub("efflux pump","efflux", new_level)) %>%
+  mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) %>%
+  mutate(new_level = gsub("target-modifying enzyme","target-modif. enz.", new_level)) %>%
+  mutate(new_level = gsub("antibiotic inactivation enzyme","AB inactivation", new_level)) %>%
+  mutate(new_level = gsub("self-resistance", "self-resistance",new_level)) %>%
+  mutate(new_level = gsub("cell wall charge","cell wall charge", new_level)) %>%
+  mutate(new_level = gsub("self-resistance","self-resistance", new_level)) %>%
+  mutate(new_level = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", new_level)) %>%
+  mutate(new_level = gsub("host-dependent nutrient acquisition","nutrient acquisition", new_level)) %>%
+  mutate(new_level = gsub("permeability modulation","permeability mod.", new_level)) %>% 
+  mutate(new_level = gsub("antibiotic sequestration","AB sequestration", new_level)) %>% 
+  mutate(new_level = gsub("resistance by absence","RES by absence", new_level)) %>% 
+  rename(abbreviation = new_level, ARO_Term_ID = Term_ID) %>% 
+  select(c("ARO_Term_ID", "Term_Label", "Parent_ID", "Parent_Label", "gene_class", "abbreviation"))
+
+
+write.csv(ARO_all2, file = "code_R_analysis/output_plots/TableS2.csv", row.names = F) 
+
+
+
 id_wide <- unigenes %>%
   rename(gene = new_level) %>% 
   mutate(tool = as.character(tool),
@@ -1039,6 +1065,203 @@ abundance_tool_both_long$tool <- factor(abundance_tool_both_long$tool, levels = 
 abundance_tool_both_long$tools_labels <- factor(abundance_tool_both_long$tools_labels, levels = tools_labels_factor)
 
 
+abundance_tool_medians <- abundance_tool_class_both_long2  %>% 
+  group_by(tool, habitat, tools_labels, texture, datainput, new_level) %>% 
+  summarise(medabundance = median(abundance)) %>% 
+  mutate(p = ifelse(medabundance == 0, 0, medabundance/sum(medabundance)))
+
+
+# abundance_tool_medians %>%
+#   ggplot(aes(x = new_level, y = medabundance, fill = tools_labels, pattern = texture)) +
+#   geom_col_pattern(position = position_dodge2(preserve = "single", padding = 0), width = 0.9,
+#                    pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
+#                    pattern_spacing = 0.05, pattern_size = 0.4, color = "black", linewidth = 0.3) +
+#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 6, 7)], c("RGI", "ResFinder", "fARGene", "DeepARG"))) +
+#   scale_pattern_manual(name = "", values = c("no" = "none", "yes" = "stripe")) +
+#   facet_grid(tools_labels ~ .) +
+#   theme1 +
+#   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1), legend.position = "none")
+
+abundance_tool_medians_wide <- abundance_tool_medians %>% ungroup() %>%
+  select(-texture) %>%
+  mutate(datainput = gsub(" ", "_", datainput)) %>%
+  pivot_wider(names_from = datainput, values_from = c(medabundance, p),
+              names_glue = "{.value}_{datainput}")
+
+
+prop <- abundance_tool_class_both %>% ungroup() %>%
+  tidyr::complete(tidyr::nesting(sample, tool, habitat), new_level, fill = list(unigenes = 0, shortread = 0)) %>%
+  group_by(sample, tool) %>%
+  filter(sum(unigenes) > 0, sum(shortread) > 0) %>%
+  mutate(pu = unigenes / sum(unigenes), ps = shortread / sum(shortread)) %>% ungroup()
+
+ab <- prop %>% group_by(tool, tools_labels, habitat, new_level) %>%
+  summarise(n = n(), mean_u = mean(pu), mean_s = mean(ps),
+            dshare = mean_s - mean_u, log2fc = log2(mean_s / mean_u),
+            p = if (any(ps != pu)) wilcox.test(ps, pu, paired = TRUE, exact = FALSE)$p.value else NA_real_,
+            .groups = "drop") %>%
+  group_by(tool) %>% mutate(q = p.adjust(p, method = "BH")) %>% ungroup()
+
+
+q75abundance <- abundance_tool_class_both_long %>% 
+  group_by(tool,tools_labels, texture, datainput, habitat, new_level) %>% 
+  summarise(q75 = quantile(abundance, 0.75)) %>% 
+  filter(q75 > 1) %>% 
+  mutate(nam = paste(tool, habitat, new_level))
+
+top <- ab %>% filter(q < 0.01, ((mean_u > 0.05) | (mean_s > 0.05))) %>% group_by(tool, tools_labels) %>%
+  arrange(desc(abs(dshare)), .by_group = TRUE) %>% filter(abs(log2fc) >= 2) %>% 
+  ungroup() %>%
+  group_by(tool, habitat) %>% 
+  slice_head(n = 2) %>% ungroup() %>%
+  select(tool, habitat, new_level, dshare, log2fc, q) %>% 
+  filter(paste(tool, habitat, new_level) %in% q75abundance$nam) %>%
+  mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
+  mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact.", new_level)) %>%
+  mutate(new_level = gsub("efflux pump","efflux", new_level)) %>%
+  mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) %>%
+  mutate(new_level = gsub("target-modifying enzyme","target-modif. enz.", new_level)) %>%
+  mutate(new_level = gsub("antibiotic inactivation enzyme","AB inactivation", new_level)) %>%
+  mutate(new_level = gsub("self-resistance", "self-resistance",new_level)) %>%
+  mutate(new_level = gsub("cell wall charge","cell wall charge", new_level)) %>%
+  mutate(new_level = gsub("self-resistance","self-resistance", new_level)) %>%
+  mutate(new_level = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", new_level)) %>%
+  mutate(new_level = gsub("host-dependent nutrient acquisition","nutrient acquisition", new_level)) %>%
+  mutate(new_level = gsub("permeability modulation","permeability mod.", new_level)) %>% 
+  mutate(new_level = gsub("antibiotic sequestration","AB sequestration", new_level)) %>% 
+  mutate(new_level = gsub("resistance by absence","RES by absence", new_level))
+
+tool_col <- c("RGI-DIAMOND" = pal_7[1], "ResFinder" = pal_7[3], "fARGene" = pal_7[6], "DeepARG" = pal_7[7])
+
+
+proportion_list <- list()
+
+new_differential_abundance_plot <- list()
+
+tools_to_plot <- c("RGI-DIAMOND", "ResFinder", "fARGene", "DeepARG")
+
+coverage_plot_list <- list()
+
+lab_fn <- function(x) {
+  italic_g <- c("rpoB","van","fos","erm","cat","aph","ant","aac","lnu","nim","vat",
+                "mph","qnr","bah","cpa","cpt","dfr","fai","mel","mgt","sat","sul","vph")
+  q <- function(s) encodeString(s, quote = '"')
+  stack <- function(w) if (length(w) == 1) paste0("displaystyle(", q(w), ")") else
+    paste0("displaystyle(atop(displaystyle(", q(w[1]), "), ", stack(w[-1]), "))")
+  unname(vapply(x, function(z) {
+    if (z %in% italic_g) paste0("italic(", q(z), ")")
+    else if (z == "abcF") q("ABC-F")
+    else stack(strsplit(z, " ", fixed = TRUE)[[1]])
+  }, character(1)))
+}
+
+
+lab_fn_y <- function(x) {
+  italic_g <- c("rpoB","van","fos","erm","cat","aph","ant","aac","lnu","nim","vat",
+                "mph","qnr","bah","cpa","cpt","dfr","fai","mel","mgt","sat","sul","vph")
+  q <- function(s) encodeString(s, quote = '"')
+  unname(vapply(x, function(z) {
+    if (z %in% italic_g) paste0("italic(", q(z), ")")
+    else if (z == "abcF") q("ABC-F")
+    else q(z)
+  }, character(1)))
+}
+
+
+for (j in seq_along(tools_to_plot)) {
+  
+  
+  proportion_list[[j]] <- ab %>% filter(tool %in% tools_to_plot[j]) %>% 
+    mutate(intop = ifelse(paste(tool, habitat, new_level) %in% paste(top$tool, top$habitat, top$new_level),
+                          "top", "not top"),
+           col = ifelse(intop == "top", tool_col[tool], "#666666"),
+           tools_labels = factor(unname(tools_labels[tool]), levels = tools_labels_factor)) %>%
+    arrange(intop == "top") %>%
+    ggplot(aes(x = mean_u, y = mean_s, fill = col, size = intop)) +
+    geom_point(shape = 21) +
+    scale_fill_identity() +
+    scale_size_manual(values = c("top" = 2, "not top" = 1), guide = "none") +
+    facet_grid(tools_labels ~ .) +
+    ylim(c(0, 1)) + xlim(c(0, 1)) +
+    labs(x = "Mean share of class\nin unigene abundance",
+         y = "Mean share of class\nin short-read abundance") +
+    theme1 + 
+    theme(strip.text.y = element_blank(),
+          plot.margin = margin(t = 0, r = 10, b = 0, l = 0, unit = "pt"))
+  
+  new_differential_abundance_plot[[j]] <-
+    abundance_tool_class_both_long %>% ungroup() %>%
+    mutate(new_level = gsub(" beta-lactamase", "", new_level)) %>%
+    mutate(new_level = gsub("rifampin inactivation enzyme", "RIF-inact.", new_level)) %>%
+    mutate(new_level = gsub("efflux pump", "efflux", new_level)) %>%
+    mutate(new_level = gsub("beta-lactam modulation resistance", "beta-lactam mod.", new_level)) %>%
+    mutate(new_level = gsub("target-modifying enzyme", "target-modif. enz.", new_level)) %>%
+    mutate(new_level = gsub("antibiotic inactivation enzyme", "AB inactivation", new_level)) %>%
+    mutate(new_level = gsub("bifunctional aminoglycoside", "bifunct. aminoglyc.", new_level)) %>%
+    mutate(new_level = gsub("host-dependent nutrient acquisition", "nutrient acquisition", new_level)) %>%
+    mutate(new_level = gsub("permeability modulation", "permeability mod.", new_level)) %>%
+    mutate(new_level = gsub("antibiotic sequestration", "AB sequestration", new_level)) %>%
+    mutate(new_level = gsub("resistance by absence", "RES by absence", new_level)) %>%
+    filter(tool %in% tools_to_plot[j]) %>%
+    inner_join(top %>% select(tool, habitat, new_level), by = c("tool", "habitat", "new_level")) %>%
+    group_by(tools_labels, new_level, habitat, texture) %>%
+    summarise(q25 = quantile(abundance, 0.25), med = median(abundance), q75 = quantile(abundance, 0.75),
+              .groups = "drop") %>%
+    ggplot(aes(x = habitat, fill = texture, group = interaction(habitat, texture))) +
+    geom_boxplot(aes(ymin = q25, lower = q25, middle = med, upper = q75, ymax = q75),
+                 stat = "identity",
+                 position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+                 width = .9, color = "black", linewidth = 0.3) +
+    scale_fill_manual(name = NULL,
+                      values = c("no" = pal_7[c(1, 3, 6, 7)][j], "yes" = "#666666"),
+                      labels = c("no" = "Unigenes", "yes" = "Short reads")) +
+    scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.03))) +
+    facet_grid(tools_labels ~ new_level, scales = "free_x", space = "free_x",
+               labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
+    theme1 +
+    theme(legend.position = "inside",
+          legend.position.inside = c(0.9, 0.9),
+          legend.justification = c(1, 1),
+          panel.spacing.x = unit(2, "pt"),
+          axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1)) +
+    xlab("") + ylab("Abundance")
+  
+  coverage_plot_list[[j]] <- short %>% filter(tool %in% tools_to_plot[j]) %>% 
+    mutate(tools_labels = unname(tools_labels[tool])) %>%
+    ggplot(aes(x = coverage, color = tools_labels)) +
+    stat_ecdf(linewidth = 1) +
+    scale_color_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+    facet_grid(tools_labels ~ .) +
+    labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Cumulative proportion of hits") +
+    theme1 +
+    coord_cartesian(xlim = c(0, 103), expand = FALSE) +
+    ylab("Empirical Cumulative \nDistribution Function") 
+  
+}
+
+coverage_plot3 <- short %>% filter(tool != "fARGene") %>% 
+  mutate(tools_labels = unname(tools_labels[tool])) %>%
+  ggplot(aes(x = coverage, color = tools_labels)) +
+  stat_ecdf(linewidth = 1) +
+  scale_color_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
+  #facet_grid(tools_labels ~ .) +
+  labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Cumulative proportion of hits") +
+  theme1 +
+  coord_cartesian(xlim = c(0, 103), expand = FALSE) +
+  ylab("Empirical Cumulative \nDistribution Function") +
+  labs(color = "") +
+  theme(legend.position = "bottom")
+
+
+fig6 <- (new_differential_abundance_plot[[1]] + ggtitle("a"))/
+(new_differential_abundance_plot[[4]] + ggtitle("b")) /
+((new_differential_abundance_plot[[2]] + ggtitle("c")) | 
+   (proportion_list[[1]] + theme(axis.title.x = element_blank()) + ggtitle("d")) | 
+   (proportion_list[[4]] + theme(axis.title.y = element_blank())) | 
+   (proportion_list[[2]] + theme(axis.title.x = element_blank(), axis.title.y = element_blank())) | 
+   (coverage_plot3 + ggtitle("e")))
+
+
 
 lims_abundance <- abundance_tool_both_long %>%
   group_by(tool, habitat, datainput, tools_labels, texture) %>% 
@@ -1056,11 +1279,13 @@ abu_plots <- list()
 
 set.seed(2026)
 
-for(j in 1:length(EN)){
+
+
+for(j in seq_along(tools_to_plot)){
   
   # calculate total number of observations per habitat, and per tools and habitat
   df_plot <- abundance_tool_both_long %>%
-    filter(habitat %in% EN[j]) %>% 
+    filter(tool %in% tools_to_plot[j]) %>%
     group_by(habitat, datainput) %>% 
     mutate(N = n_distinct(sample),
            abundance = abundance)
@@ -1074,13 +1299,13 @@ for(j in 1:length(EN)){
   # filter the limits for the tools and habitat 
   
   lims_abundance_max = lims_abundance %>%
-    filter(habitat %in% EN[j]) %>%
+    filter(tool %in% tools_to_plot[j]) %>%
     ungroup() %>% summarise(max(w2)) %>% pull()
   
   # correlation
   cor_lab <- abundance_tool_both %>% ungroup() %>%
-    filter(habitat %in% EN[j]) %>%
-    group_by(tools_labels) %>%
+    filter(tool %in% tools_to_plot[j]) %>%
+    group_by(tools_labels, habitat) %>%
     summarise(n = n(),
               r = if (n() >= 3) cor(unigenes, shortread, method = "spearman") else NA_real_,
               .groups = "drop") %>%
@@ -1089,35 +1314,37 @@ for(j in 1:length(EN)){
   
   # plot 
   abu_plots[[j]] <- lims_abundance %>%
-    filter(habitat %in% EN[j]) %>%
-    #mutate(habitat_label = paste0(habitat, "\n(n = ", scales::comma(df_plot$N[1]), ")")) %>%
+    filter(tool %in% tools_to_plot[j]) %>%
     mutate(habitat_label = habitat) %>%
-    ggplot(aes(x = tools_labels, y=median, fill = tools_labels))  + 
-    geom_boxplot_pattern(aes(ymin = w1, lower = q25, middle = median, upper = q75, ymax = w2, pattern = texture), stat = "identity",
-                         position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
-                         width = .8, pattern_color = "black", pattern_fill = "black", pattern_density = 0.00001,
-                         pattern_spacing = 0.15,
-                         pattern_size =  0.4, color = "black", outliers = FALSE, outlier.shape = NA, linewidth = 0.15) +
+    ungroup() %>%
+    ggplot(aes(x = habitat, y = median, fill = datainput)) +
+    geom_boxplot(aes(ymin = w1, lower = q25, middle = median, upper = q75, ymax = w2,
+                     group = interaction(habitat, texture)),
+                 stat = "identity",
+                 position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+                 width = .8, outliers = FALSE, outlier.shape = NA, linewidth = 0.15) +
+    scale_fill_manual(values = c("short reads" = "#666666", "unigenes" = pal_7[c(1, 3, 6, 7)][j]),
+                      labels = c("short reads" = "Short reads", "unigenes" = "Unigenes")) +
     scale_x_discrete(expand = expansion(add = 1)) +
-    geom_jitter(data = df_jitter %>%
-                  slice_sample(n = min(100, df_jitter$N[1])), 
-                aes(y = abundance),
-                width = 0.35, size = 0.4, alpha = 0.1) + 
-    facet_grid(habitat_label ~ tools_labels  , scales = "free_x", space = "free_x") +
-    scale_y_continuous(labels = scales::comma, limits = c(0, lims_abundance_max + 2)) + 
-    scale_fill_manual(values = pal_7[c(1,3, 6, 7)]) +
-    xlab("") + 
-    ylab("") + 
-    scale_pattern_manual(values = c('no' = 'none', 'yes' = 'stripe')) +
-    theme1 + 
-    theme(#panel.border = element_blank(),
-          strip.text.x = element_blank(),
+    #geom_jitter(data = df_jitter %>% slice_sample(n = min(20, df_jitter$N[1])),
+    #            aes(x = habitat, y = abundance), inherit.aes = FALSE,
+    #            width = 0.35, size = 0.4, alpha = 0.1) +
+    facet_grid(tools_labels ~ habitat, scales = "free_x",
+               labeller = labeller(habitat = function(x) gsub(" ", "\n", x))) +
+    scale_y_continuous(labels = scales::comma, limits = c(0, lims_abundance_max + 2)) +
+    xlab("") +
+    ylab("") +
+    labs(fill = "") +
+    theme1 +
+    theme(legend.position = "inside",
+          legend.position.inside = c(0.9, 0.9),
+          legend.justification = c(1, 1),
           panel.grid.major.x = element_blank(),
           panel.grid.minor.x = element_blank(),
           plot.margin = margin(1, 1, 1, 1, unit = "pt"),
           axis.text.x = element_blank()) +
-    geom_text(data = cor_lab, aes(x = tools_labels, y = Inf, label = label),
-              inherit.aes = FALSE, vjust = 1.3, size = general_size / ggplot2::.pt) 
+    geom_text(data = cor_lab, aes(x = habitat, y = Inf, label = label),
+              inherit.aes = FALSE, vjust = 1.3, size = general_size / ggplot2::.pt)
 }
 
 
@@ -1126,25 +1353,20 @@ tools_leg <- c("RGI", "ResFinder", "fARGene", "DeepARG")
 
 leg_df <- tidyr::expand_grid(i = 1:4, data = c("Unigenes", "Short reads")) %>%
   mutate(tool = tools_leg[i],
-         fill = pal_7[c(1, 3, 6, 7)][i],
+         fill = ifelse(data == "Unigenes", pal_7[c(1, 3, 6, 7)][i], "#666666"),
          x = 2 + 1.1 * (i - 1),
-         y = ifelse(data == "Unigenes", 2, 1),
-         pat = ifelse(data == "Unigenes", "none", "stripe"))
+         y = ifelse(data == "Unigenes", 2, 1))
 
 plot_for_legend_abundance <- ggplot(leg_df) +
-  geom_tile_pattern(aes(x = x, y = y, pattern = pat, fill = fill), color = "black",
-                    pattern_color = "black", pattern_fill = "black",
-                    pattern_density = 0.05, pattern_spacing = 0.08, pattern_angle = 45,
-                    width = 0.5, height = 0.4, linewidth = 0.15) +
+  geom_tile(aes(x = x, y = y, fill = fill), color = "black",
+            width = 0.5, height = 0.4, linewidth = 0.15) +
   geom_text(data = distinct(leg_df, data, y), aes(x = 1.6, y = y, label = data),
             hjust = 1, size = general_size / ggplot2::.pt) +
   geom_text(data = distinct(leg_df, tool, x), aes(x = x, y = 2.7, label = tool),
             fontface = "bold", size = general_size / ggplot2::.pt) +
-  scale_fill_identity() + scale_pattern_identity() +
+  scale_fill_identity() +
   coord_cartesian(xlim = c(0, 6), ylim = c(0.5, 3)) +
   theme_void()
-
-
 
 
 txt_plot <- ggplot() +
@@ -1187,334 +1409,22 @@ cor_habitat_plot <- rho_habitat %>%
                                     color = "black", angle = 90,
                                     margin = margin(t = 1, b = 0))) +
   xlab("") +
-  ylab("Abundance correlation") +
+  ylab("Sample abundance\ncorrelation") +
   scale_y_continuous(breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1),
                      limits = c(0, 1),
                      expand = c(0, 0.01))
 
 
-abundance_habitat <- ((abu_plots[[1]] + ggtitle("a")) | abu_plots[[6]] | abu_plots[[10]]) /
-  (abu_plots[[2]] | abu_plots[[7]] | abu_plots[[11]]) / 
-  (abu_plots[[3]] + ylab("Abundace") | abu_plots[[8]] | abu_plots[[12]]) / 
-  (abu_plots[[4]] | abu_plots[[9]] | abu_plots[[13]]) /
-  (abu_plots[[5]] | (plot_for_legend_abundance / txt_plot) |  
-     (cor_habitat_plot + ggtitle("b") + theme(legend.position = "none")) )
+abundance_habitat <- (abu_plots[[1]] + ggtitle("a"))  /
+  (abu_plots[[2]]) / 
+  (abu_plots[[4]] ) /
+  (abu_plots[[3]]) / 
+  txt_plot
 
-plots_all <- list(
-  abu_plots[[1]] + ggtitle("a"),  abu_plots[[6]],  abu_plots[[10]],
-  abu_plots[[2]],  abu_plots[[7]],  abu_plots[[11]],
-  abu_plots[[3]] + ylab("Abundance"), abu_plots[[8]], abu_plots[[12]],
-  abu_plots[[4]],  abu_plots[[9]],  abu_plots[[13]],
-  abu_plots[[5]],  plot_for_legend_abundance / txt_plot)
 
-abundance_habitat_final <- patchwork::wrap_plots(plots_all, ncol = 3)
+#abundance_habitat_final <- patchwork::wrap_plots(plots_all, ncol = 3)
 
 ##
-
-
-prop <- abundance_tool_class_both %>% ungroup() %>%
-  tidyr::complete(tidyr::nesting(sample, tool, habitat), new_level,
-                  fill = list(unigenes = 0, shortread = 0)) %>%
-  group_by(sample, tool) %>%
-  filter(sum(unigenes) > 0, sum(shortread) > 0) %>%
-  mutate(pu = unigenes / sum(unigenes), ps = shortread / sum(shortread)) %>%
-  ungroup()
-
-
-res <- prop %>% group_by(tool, tools_labels, new_level) %>%
-  summarise(n_samples = n(),
-            n_detected = sum(pu > 0 | ps > 0),
-            median_diff = median(ps - pu),
-            p = if (any(ps != pu)) wilcox.test(ps, pu, paired = TRUE, exact = FALSE)$p.value else NA_real_,
-            .groups = "drop") %>%
-  group_by(tool) %>% mutate(q = p.adjust(p, method = "BH")) %>% ungroup()
-
-
-eps <- 0
-eff <- prop %>% group_by(tool, tools_labels, new_level) %>%
-  summarise(mean_u = mean(pu), mean_s = mean(ps),
-            log2fc = log2((mean_s + eps) / (mean_u + eps)), 
-            .groups = "drop") 
-
-res2 <- res %>% left_join(eff, by = c("tool", "new_level", "tools_labels"))
-
-vol <- res2 %>% filter(is.finite(log2fc), !is.na(q)) %>%
-  mutate(nlq = -log10(pmax(q, .Machine$double.xmin)))
-
-thres <- 1e-9
-lab_sig <- paste("q <", thres)
-lab_ns  <- paste("q >=", thres)
-
-dot <- res2 %>%
-  filter(is.finite(log2fc), !is.na(q)) %>%
-  mutate(
-    share = (mean_s),
-    signif = if_else(q < thres, lab_sig, lab_ns)
-  )
-
-
-#idsummary <- unigenes %>% 
-#  filter(tool %in% c("DeepARG", "RGI-DIAMOND","ResFinder")) %>%
-#  group_by(tool, new_level) %>% 
-#  summarise(idmedian = median(id),
-#            idmean = mean(id))
-
-dot <- dot %>% 
-  #left_join(idsummary, by = c("tool", "new_level")) %>% 
-  mutate(sign = ifelse(log2fc < 0, "Higher in unigenes",
-         "Higher in short reads"))
-
-
-
-lab_fn <- function(x) {
-  italic_g <- c("rpoB", "bah", "mgt", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim", "vat", "mph", "qnr")
-  q <- function(s) encodeString(s, quote = '"')
-  stack <- function(w) if (length(w) == 1) paste0("displaystyle(", q(w), ")") else
-    paste0("displaystyle(atop(displaystyle(", q(w[1]), "), ", stack(w[-1]), "))")
-  unname(vapply(x, function(z) {
-    if (z %in% italic_g) paste0("italic(", q(z), ")")
-    else if (z == "abcF") q("ABC-F")
-    else stack(strsplit(z, " ", fixed = TRUE)[[1]])
-  }, character(1)))
-}
-
-
-lab_fn_y <- function(x) {
-  italic_g <- c("rpoB", "bah", "mgt", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim", "vat", "mph", "qnr")
-  q <- function(s) encodeString(s, quote = '"')
-  unname(vapply(x, function(z) {
-    if (z %in% italic_g) paste0("italic(", q(z), ")")
-    else if (z == "abcF") q("ABC-F")
-    else q(z)
-  }, character(1)))
-}
-
-dot <- dot %>% mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
-  mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact. enz.", new_level)) %>%
-  mutate(new_level = gsub("MFS efflux pump","MFS efflux", new_level)) %>%
-  mutate(new_level = gsub("efflux pump","efflux", new_level)) %>%
-  mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) %>%
-  mutate(new_level = gsub("target-modifying enzyme","target-modification enz.", new_level)) %>%
-  #mutate(new_level = gsub("RIF-inact.", "RIF-inact.\nenz.",new_level)) %>%
-  mutate(new_level = gsub("antibiotic inactivation enzyme","AB inactivation enz.", new_level)) %>%
-  mutate(new_level = gsub("self-resistance", "self-resistance",new_level)) %>%
-  mutate(new_level = gsub("cell wall charge","cell wall charge", new_level)) %>%
-  mutate(new_level = gsub("self-resistance","self-resistance", new_level)) %>%
-  mutate(new_level = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", new_level)) %>%
-  mutate(new_level = gsub("host-dependent nutrient acquisition","nutrient acquisition", new_level)) %>%
-  mutate(new_level = gsub("permeability modulation","permeability mod.", new_level)) %>% 
-  mutate(new_level = gsub("antibiotic sequestration","AB sequestration", new_level)) %>% 
-  mutate(new_level = gsub("resistance by absence","RES by absence", new_level))
-
-fc_plot <- ggplot(dot %>% ungroup() %>% group_by(new_level) %>%
-                    filter(!tool %in% "fARGene") %>% 
-                    filter(max(abs(log2fc)) >= 2),
-                  aes(x = abs(log2fc), shape = sign, y = tools_labels)) +
-  geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_hline(yintercept = 0.5, linewidth = 0.3) +
-  geom_point(aes(fill = tools_labels), size = 1.2, color = "black", stroke = 0.3) +
-  scale_shape_manual(name = NULL,
-                     values = c("Higher in unigenes" = 24,
-                                "Higher in short reads" = 25),
-                     labels = c("Higher in unigenes" = "Higher in\nunigenes",
-                                "Higher in short reads" = "Higher in\nshort reads")) +
-  scale_fill_manual(name = NULL,
-                    values = setNames(pal_7[c(1, 3, 6, 7)], c("RGI", "ResFinder", "fARGene","DeepARG"))) +
-  labs(x = "Absolute log2 fold-change\n(short reads / unigenes)", y = "") +
-  #scale_y_discrete(expand = expansion(add = 0.5), labels = function(x) parse(text = lab_fn_y(x))) +
-  scale_x_continuous(expand = expansion(mult = c(0, 0.03))) +
-  facet_grid(reorder(new_level, -abs(log2fc)) ~ ., switch = "y",
-             labeller = labeller(.rows = as_labeller(lab_fn_y, default = label_parsed))) +
-  #facet_grid(reorder(new_level, -abs(log2fc)) ~ tools_labels, switch = "y",
-  #           labeller = labeller(.rows = as_labeller(lab_fn_y, default = label_parsed))) +
-  theme1 +
-  theme(axis.text.y = element_blank(),
-        panel.border = element_blank(),
-        strip.placement = "outside",
-        strip.text.y.left = element_text(size = general_size, angle = 0, hjust = 1, color = "black"),
-        legend.position = "bottom",
-        legend.box = "vertical",
-        legend.title = element_blank(),
-        panel.spacing.x = unit(2, "pt")) +
-  guides(shape = guide_legend(nrow = 1, byrow = TRUE, order = 1),
-         fill  = guide_legend(nrow = 1, order = 2,
-                              override.aes = list(shape = 21, color = "black")))
-
-
-
-largestnewlevel <- dot %>% 
-  group_by(tool) %>%   
-  arrange(desc(abs(log2fc))) %>% 
-  filter(n_detected > 100) %>% 
-  slice_head(n = 5) %>% 
-    select(tool, new_level, n_detected) 
-
-n_hab <- abundance_tool_class_both_long %>% ungroup() %>%
-  distinct(tool, habitat, sample) %>% count(tool, habitat, name = "n_samples") %>%
-  mutate(habitat_label = paste0(habitat, " (n = ", scales::comma(n_samples), ")"))
-
-abun_dif_list = list()
-
-
-lab_fn <- function(x) {
-  italic_g <- c("rpoB", "bah", "mgt", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim", "vat", "mph", "qnr")
-  q <- function(s) encodeString(s, quote = '"')
-  two_lines <- function(w) {
-    if (length(w) == 1) return(q(w))
-    k <- ceiling(length(w) / 2)
-    paste0("atop(", q(paste(w[1:k], collapse = " ")), ", ", q(paste(w[-(1:k)], collapse = " ")), ")")
-  }
-  unname(vapply(x, function(z) {
-    if (z %in% italic_g) paste0("italic(", q(z), ")")
-    else if (z == "abcF") q("ABC-F")
-    else two_lines(strsplit(z, " ", fixed = TRUE)[[1]])
-  }, character(1)))
-}
-
-
-abundance_tool_class_both_long2 <- abundance_tool_class_both_long %>% mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
-  mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact. enz.", new_level)) %>%
-  mutate(new_level = gsub("MFS efflux pump","MFS efflux", new_level)) %>%
-  mutate(new_level = gsub("efflux pump","efflux", new_level)) %>%
-  mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) %>%
-  mutate(new_level = gsub("target-modifying enzyme","target-modification enz.", new_level)) %>%
-  #mutate(new_level = gsub("RIF-inact.", "RIF-inact.\nenz.",new_level)) %>%
-  mutate(new_level = gsub("antibiotic inactivation enzyme","AB inactivation enz.", new_level)) %>%
-  mutate(new_level = gsub("self-resistance", "self-resistance",new_level)) %>%
-  mutate(new_level = gsub("cell wall charge","cell wall charge", new_level)) %>%
-  mutate(new_level = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", new_level)) %>%
-  mutate(new_level = gsub("host-dependent nutrient acquisition","nutrient acquisition", new_level)) %>%
-  mutate(new_level = gsub("permeability modulation","permeability mod.", new_level)) %>% 
-  mutate(new_level = gsub("antibiotic sequestration","AB sequestration", new_level)) %>% 
-  mutate(new_level = gsub("resistance by absence","RES by absence", new_level)) 
-  
-
-abun_dif_list[[1]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
-  left_join(n_hab, by = c("habitat","tool")) %>%
-  filter(tool == "RGI-DIAMOND") %>% 
-  group_by(tool, new_level, tools_labels, texture, datainput) %>%
-  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "RGI-DIAMOND"]) %>% 
-  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
-  geom_boxplot_pattern(outliers = F, 
-                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
-                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-                       pattern_spacing = 0.05,
-                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
-  scale_pattern_manual(name = "",
-                       values = c("no" = "none", "yes" = "stripe"),
-                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
-  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[1],
-                                                    pattern = c("none", "stripe"),
-                                                    pattern_color = "black", pattern_fill = "black",
-                                                    pattern_size =  0.08,
-                                                    pattern_density = 0.4, pattern_spacing = 0.01))) +
-  scale_fill_manual(values = pal_7[c(1)]) +
-  facet_grid(tools_labels ~ new_level, scales = "free",
-             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
-  theme1 + theme(legend.position = "right") +
-  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
-  ylab("") +
-  xlab("Relative abundance") 
-
-
-abun_dif_list[[2]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
-  left_join(n_hab, by = c("habitat","tool")) %>%
-  filter(tool == "ResFinder") %>% 
-  group_by(tool, new_level, tools_labels, texture, datainput) %>%
-  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "ResFinder"]) %>% 
-  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
-  geom_boxplot_pattern(outliers = F, 
-                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
-                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-                       pattern_spacing = 0.05,
-                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
-  scale_pattern_manual(name = "",
-                       values = c("no" = "none", "yes" = "stripe"),
-                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
-  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[3],
-                                                                                   pattern = c("none", "stripe"),
-                                                                                   pattern_color = "black", pattern_fill = "black",
-                                                                                   pattern_size =  0.08,
-                                                                                   pattern_density = 0.4, pattern_spacing = 0.01))) +
-  scale_fill_manual(values = pal_7[c(3)]) +
-  facet_grid(tools_labels ~ new_level, scales = "free",
-             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
-  theme1 + theme(legend.position = "right") +
-  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
-  ylab("") +
-  xlab("Relative abundance") 
-
-abun_dif_list[[3]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
-  left_join(n_hab, by = c("habitat","tool")) %>%
-  filter(tool == "DeepARG") %>% 
-  group_by(tool, new_level, tools_labels, texture, datainput) %>%
-  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "DeepARG"]) %>% 
-  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
-  geom_boxplot_pattern(outliers = F, 
-                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
-                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-                       pattern_spacing = 0.05,
-                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
-  scale_pattern_manual(name = "",
-                       values = c("no" = "none", "yes" = "stripe"),
-                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
-  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[7],
-                                                                                   pattern = c("none", "stripe"),
-                                                                                   pattern_color = "black", pattern_fill = "black",
-                                                                                   pattern_size =  0.08,
-                                                                                   pattern_density = 0.4, pattern_spacing = 0.01))) +
-  scale_fill_manual(values = pal_7[c(7)]) +
-  facet_grid(tools_labels ~ new_level, scales = "free",
-             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
-  theme1 + theme(legend.position = "right") +
-  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
-  ylab("") +
-  xlab("Relative abundance") 
-
-
-abun_dif_list[[4]] <- abundance_tool_class_both_long2 %>% ungroup() %>%
-  left_join(n_hab, by = c("habitat","tool")) %>%
-  filter(tool == "fARGene") %>% 
-  group_by(tool, new_level, tools_labels, texture, datainput) %>%
-  filter(new_level %in%  largestnewlevel$new_level[largestnewlevel$tool == "fARGene"]) %>% 
-  ggplot(aes(x = abundance, y = habitat_label, shape = datainput, pattern = texture, fill = tools_labels)) +
-  geom_boxplot_pattern(outliers = F, 
-                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
-                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-                       pattern_spacing = 0.05,
-                       pattern_size =  0.4, color = "black", outlier.shape = NA, linewidth = 0.3)  +
-  scale_pattern_manual(name = "",
-                       values = c("no" = "none", "yes" = "stripe"),
-                       labels = c("no" = "Short reads", "yes" = "Unigenes")) +
-  guides(fill = "none", shape = "none", pattern = guide_legend(override.aes = list(fill = pal_7[1],
-                                                                                   pattern = c("none", "stripe"),
-                                                                                   pattern_color = "black", pattern_fill = "black",
-                                                                                   pattern_size =  0.08,
-                                                                                   pattern_density = 0.4, pattern_spacing = 0.01))) +
-  scale_fill_manual(values = pal_7[c(6)]) +
-  facet_grid(tools_labels ~ new_level, scales = "free",
-             labeller = labeller(new_level = as_labeller(lab_fn, default = label_parsed))) +
-  theme1 + theme(legend.position = "right") +
-  theme(legend.position = "right", panel.spacing.x = unit(2, "pt")) +
-  ylab("") +
-  xlab("Relative abundance") 
-
-
-p_class_habitat <- ((abun_dif_list[[1]] + ggtitle("b") + theme(legend.position = "none") +xlab(""))/
-(abun_dif_list[[2]] + theme(legend.position = "none") + xlab("")) /
-  #(abun_dif_list[[4]] + theme(legend.position = "none") + xlab("")) /
-(abun_dif_list[[3]] + theme(legend.position = "none"))) 
-
-#/
-#(plot_for_legend_abundance  | txt_plot)) + patchwork::plot_layout(heights = c(4,4,4,2))
-
-
-plot_class <- (((fc_plot + ggtitle("a") + theme(legend.position = "none"))| p_class_habitat ) + 
-                 patchwork::plot_layout(widths = c(3,5))) /
-((patchwork::wrap_elements(g_legend(fc_plot)) | (plot_for_legend_abundance | txt_plot)) +
-  patchwork::plot_layout(widths = c(3, 5))) + 
-  patchwork::plot_layout(heights = c(6,1))
-
 
 
 ggsave("short_reads/plots/abundance_habitat_cor_with_fargene.svg", abundance_habitat_final, width = 180, height = 200, unit = "mm")
@@ -1584,48 +1494,37 @@ txt <- txt %>%
   mutate(habitat = gsub(" ", "\n", habitat))
 
 
+tools_ref <- c("RGI", "ResFinder", "DeepARG")
+ref_genes_plot_list <- list()
 
-ref_genes_plot <- ggplot(bx, aes(x = inputdata, fill = tools_labels, pattern = texture)) +
-  geom_boxplot_pattern(aes(ymin = w1, lower = q25, middle = med, upper = q75, ymax = w2),
-                       stat = "identity",
-                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-                       pattern_spacing = 0.05, pattern_size = 0.4, color = "black", linewidth = 0.3) +
-  geom_text(data = txt, aes(x = 1.5, y = wmax, label = label), inherit.aes = FALSE,
-            hjust = 0.5, vjust = 0, size = general_size / ggplot2::.pt) +
-  scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
-  scale_pattern_manual(name = "", values = c("no" = "none", "yes" = "stripe"),
-                       labels = c("no" = "Unigenes", "yes" = "Short reads")) +
-  scale_x_discrete(expand = expansion(add = 0.6)) +
-  scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
-  facet_grid(tools_labels ~ habitat, scales = "free_y") +
-  theme1 +
-  theme(axis.text.x = element_blank(), legend.position = "none",
-        strip.text.y = element_blank()) +
-  xlab("") + ylab("Reference genes reported")
+for (to in seq_along(tools_ref)) {
+  ref_genes_plot_list[[to]] <- bx %>%
+    filter(tools_labels == tools_ref[to]) %>%
+    ggplot(aes(x = inputdata, fill = texture)) +
+    geom_boxplot(aes(ymin = w1, lower = q25, middle = med, upper = q75, ymax = w2),
+                 stat = "identity",
+                 position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+                 width = .9, color = "black", linewidth = 0.3) +
+    geom_text(data = txt %>% filter(tools_labels == tools_ref[to]),
+              aes(x = 1.5, y = wmax, label = label), inherit.aes = FALSE,
+              hjust = 0.5, vjust = 0, size = general_size / ggplot2::.pt) +
+    scale_fill_manual(name = NULL,
+                      values = c("no" = c(pal_7[1], pal_7[3], pal_7[7])[to], "yes" = "#666666"),
+                      labels = c("no" = "Unigenes", "yes" = "Short reads")) +
+    scale_x_discrete(expand = expansion(add = 0.6)) +
+    scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
+    facet_grid(tools_labels ~ habitat) +
+    theme1 +
+    theme(axis.text.x = element_blank(),
+          legend.position = "inside",
+          legend.position.inside = c(0.99, 0.99),
+          legend.justification = c(1, 1)) +
+    xlab("") + ylab("Reference genes reported")
+}
 
 
 
-coverage_plot <- short %>%
-  mutate(tools_labels = unname(tools_labels[tool])) %>%
-  ggplot(aes(x = coverage, color = tools_labels)) +
-  stat_ecdf(linewidth = 1) +
-  scale_color_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
-  facet_grid(tools_labels ~ .) +
-  labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Cumulative proportion of hits") +
-  theme1 +
-  coord_cartesian(xlim = c(0, 103), expand = FALSE) +
-  ylab("Empirical Cumulative \nDistribution Function") 
 
-coverage_plot2 <- short %>%
-  mutate(tools_labels = unname(tools_labels[tool])) %>%
-  ggplot(aes(x = coverage, fill = tools_labels)) +
-  geom_histogram(binwidth = 2, color = "black", linewidth = 0.2) +
-  scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
-  facet_grid(tools_labels ~ ., scales = "free_y") +
-  labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Number of hits") +
-  theme1 +
-  coord_cartesian(xlim = c(0, 103), expand = FALSE)
 
 srfargene <- read.delim("short_reads/results/fargene_orfs.tsv")
 srfargene$ARO <- unname(fargene2ARO[srfargene$class])
@@ -1655,11 +1554,10 @@ fg <- fg_number_genes %>% group_by(sample, habitat, inputdata, texture) %>% summ
   mutate(texture = ifelse(inputdata %in% "Short reads", "no", "yes"))
 
 
-fgplot <- ggplot(fg, aes(x = inputdata, y = n, pattern = inputdata)) +
-  geom_boxplot_pattern(outliers = FALSE, fill = pal_7[6],
-                       position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-                       width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-                       pattern_spacing = 0.05, pattern_size = 0.4, color = "black", linewidth = 0.3) +
+fgplot <- ggplot(fg, aes(x = inputdata, y = n, fill = inputdata)) +
+  geom_boxplot(outliers = FALSE,
+               position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+               width = .9, color = "black", linewidth = 0.3) +
   geom_text(data = fg %>% pivot_wider(id_cols = c(sample, habitat), names_from = inputdata,
                                       values_from = n, values_fill = 0) %>%
               group_by(habitat) %>%
@@ -1668,26 +1566,19 @@ fgplot <- ggplot(fg, aes(x = inputdata, y = n, pattern = inputdata)) +
                                                               digits = 2, format = "f"))),
             aes(x = 1.5, y = Inf, label = label), inherit.aes = FALSE,
             vjust = 1.1, size = general_size / ggplot2::.pt) +
-  scale_pattern_manual(values = c("Unigenes" = "none", "Short reads" = "stripe")) +
+  scale_fill_manual(values = c("Unigenes" = pal_7[6], "Short reads" = "#666666")) +
   scale_x_discrete(expand = expansion(add = 0.6)) +
   scale_y_continuous(expand = expansion(mult = c(0.02, 0.3))) +
   facet_grid(. ~ habitat) +
   theme1 +
-  theme(axis.text.x = element_blank(), legend.position = "none") +
+  labs(fill = "") +
+  theme(axis.text.x = element_blank(), 
+        legend.position = "inside",
+        legend.position.inside = c(0.99, 0.99),
+        legend.justification = c(1, 1)) +
   xlab("") + ylab("fARGene genes reported")
 
-leg_fg <- ggplot(data.frame(y = c(2, 1), pat = c("none", "stripe"),
-                            lab = c("Unigenes", "Assembled genes from short reads"))) +
-  geom_tile_pattern(aes(x = 1, y = y, pattern = pat), fill = pal_7[6], color = "black",
-                    pattern_color = "black", pattern_fill = "black",
-                    pattern_density = 0.05, pattern_spacing = 0.08, pattern_angle = 45,
-                    width = 0.5, height = 0.4, linewidth = 0.15) +
-  geom_text(aes(x = 1.4, y = y, label = lab), hjust = 0, size = general_size / ggplot2::.pt) +
-  scale_pattern_identity() +
-  coord_cartesian(xlim = c(0.6, 6), ylim = c(0.5, 2.5)) +
-  theme_void()
 
-fgplot / leg_fg + patchwork::plot_layout(heights = c(10, 1))
 
 
 
@@ -1718,79 +1609,22 @@ alignfg_plot2 <- alignfg %>% mutate(tools_labels = "fARGene") %>%
   coord_cartesian(xlim = c(min(alignfg$pident) - 1, 101), expand = FALSE)
 
 
-ref_genes_plots <- (((ref_genes_plot + ggtitle("a"))  | 
-                      (coverage_plot + ggtitle("b"))) + 
-  patchwork::plot_layout(widths = c(10,1)))
+ref_genes_plots <- ref_genes_plot + ggtitle("b")
 
-ref_genes_plots2 <- patchwork::wrap_plots(
-  patchwork::wrap_plots(
-  ref_genes_plots,
-    patchwork::wrap_plots(fgplot + ggtitle("c") + theme(strip.text.x = element_blank(), legend.position = "none"), 
-                          alignfg_plot + ggtitle("d"),
-                          nrow = 1, widths = c(10, 1)), ncol = 1, heights = c(3, 1)),
-  plot_for_legend_abundance,
-  ncol = 1, heights = c(10, 1))
+fargene_plot <- patchwork::wrap_plots(fgplot + ggtitle("c") + theme( legend.position = "none"), 
+                      alignfg_plot + ggtitle("d"),
+                      nrow = 1, widths = c(10, 1))
 
 
-ggsave("short_reads/plots/ref_genes_plots_with_fargene.svg", ref_genes_plots2, width = 180, height = 180, unit = "mm")
+sup_plot_shortreads <- (abu_plots[[1]] + ggtitle("a"))  /
+  (abu_plots[[2]] + ylab("Abundance")) / 
+  (abu_plots[[4]] ) /
+  (abu_plots[[3]]) / 
+  txt_plot / 
+(ref_genes_plot_list[[1]] +ggtitle("b") + ylab("")) / ref_genes_plot_list[[2]] / (ref_genes_plot_list[[3]]+ ylab("")) / 
+  fargene_plot
 
-# refdetected_sum2 %>%
-#   pivot_longer(c(pintergene, punigene, psrgene), names_to = "refgenes", values_to = "p") %>%
-#   mutate(refgenes = factor(recode(refgenes,
-#                                   punigene   = "only unigenes",
-#                                   pintergene = "intercept",
-#                                   psrgene    = "only short reads"),
-#                            levels = c("only unigenes", "intercept", "only short reads"))) %>%
-#   ggplot(aes(x = refgenes, y = p, fill = tools_labels)) +
-#   geom_boxplot(outliers = FALSE, linewidth = 0.3, width = 0.8) +
-#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
-#   scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
-#   facet_grid(tools_labels ~ habitat) +
-#   theme1 +
-#   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
-#         legend.position = "none") +
-#   xlab("") +
-#   ylab("Proportion of genes reported")
+ggsave("short_reads/plots/sup_shortreads.svg", sup_plot_shortreads, width = 180, height = 200, unit = "mm")
+ggsave("short_reads/plots/fig6.svg", fig6, width = 180, height = 140, unit = "mm")
 
 
-# refdetected_sum1 %>%
-#   pivot_longer(c(nunigenecluster, nsrcluster), names_to = "inputdata", values_to = "n") %>%
-#   mutate(inputdata = recode(inputdata,
-#                             nsrcluster      = "short reads",
-#                             nunigenecluster = "unigenes"),
-#          texture = ifelse(inputdata == "short reads", "yes", "no")) %>%
-#   ggplot(aes(x = inputdata, y = n, fill = tools_labels, pattern = texture)) +
-#   geom_boxplot_pattern(outliers = F,
-#                        position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-#                        width = .9, pattern_color = "black", pattern_fill = "black", pattern_density = 0.1,
-#                        pattern_spacing = 0.05,
-#                        pattern_size = 0.4, color = "black", outlier.shape = NA, linewidth = 0.3) +
-#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
-#   scale_pattern_manual(name = "",
-#                        values = c("no" = "none", "yes" = "stripe"),
-#                        labels = c("no" = "Unigenes", "yes" = "Short reads")) +
-#   facet_grid(tools_labels ~ habitat, scales = "free_y") +
-#   theme1 +
-#   theme(axis.text.x = element_blank(),
-#         legend.position = "none") +
-#   xlab("") +
-#   ylab("Reference clusters reported")
-
-
-# refdetected_sum2 %>%
-#   pivot_longer(c(pintercluster, punicluster, psrcluster), names_to = "refclusters", values_to = "p") %>%
-#   mutate(refclusters = factor(recode(refclusters,
-#                                      punicluster   = "only unigenes",
-#                                      pintercluster = "intercept",
-#                                      psrcluster    = "only short reads"),
-#                               levels = c("only unigenes", "intercept", "only short reads"))) %>%
-#   ggplot(aes(x = refclusters, y = p, fill = tools_labels)) +
-#   geom_boxplot(outliers = FALSE, linewidth = 0.3, width = 0.8) +
-#   scale_fill_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
-#   scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
-#   facet_grid(tools_labels ~ habitat) +
-#   theme1 +
-#   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
-#         legend.position = "none") +
-#   xlab("") +
-#   ylab("Proportion of reference clusters reported")

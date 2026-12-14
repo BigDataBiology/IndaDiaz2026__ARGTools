@@ -356,7 +356,6 @@ pan <- readRDS(file = "code_R_analysis/output_abundance_diversity_resistome/pan_
 ## unigenes identified by tool
 
 unigenes <- tibble(readRDS(file = "code_R_analysis/output_abundance_diversity_resistome/unigenes_per_tool.rds")) %>% 
-  # convert MFS to efflux pump
   mutate(gene_class = ifelse(new_level == "MFS efflux pump", "efflux pump", new_level)) %>%  
   mutate(tool = factor(tool, levels = tools_levels)) %>%
   mutate(tools_labels = factor(tools_labels[tool], levels = tools_labels_factor),
@@ -366,12 +365,10 @@ unigenes <- tibble(readRDS(file = "code_R_analysis/output_abundance_diversity_re
 
 ## database_clusters
 
-
+db_cluster <- read_csv(file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv")
 db_cluster$tool <- as.vector(tag_to_tool[db_cluster$tool])
 
-write.csv(db_cluster, file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv", row.names = F)
-
-db_cluster <- read_csv(file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv")
+#write.csv(db_cluster, file = "code_R_analysis/output_abundance_diversity_resistome/reference_database_clustering.csv", row.names = F)
 
 #db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "deeparg") %>% mutate(tool = "deeparg-aa"))
 #db_cluster <- db_cluster %>% bind_rows(db_cluster %>% filter(tool %in% "fargene") %>% mutate(tool = "fargene.prot"))
@@ -587,10 +584,11 @@ all_jaccard2 <- all_jaccard2 %>%
   filter(as.numeric(tool_ref) > as.numeric(tool_comp)) 
 
   
-all_jaccard_plot <- ggplot(all_jaccard2, aes(x = tool_comp, y = tool_ref, fill = jaccard)) +
+all_jaccard_plot <- ggplot(all_jaccard2 %>% filter( rank != "Subset gene classes"), aes(x = tool_comp, y = tool_ref, fill = jaccard)) +
   geom_tile(color = "white") +
   geom_text(
-    data = all_jaccard2 %>% distinct(rank, tool_ref, tool_comp, .keep_all = TRUE) %>% filter(jaccard >= 0.0),  # only these get labels
+    data = all_jaccard2 %>% filter( rank != "Subset gene classes")%>% 
+      distinct(rank, tool_ref, tool_comp, .keep_all = TRUE) %>% filter(jaccard >= 0.0),  # only these get labels
     aes(label = scales::percent(jaccard, accuracy = 1),
         color = jaccard >= 0.65), 
     size = general_size / .pt, show.legend = F) +
@@ -1155,6 +1153,8 @@ id_plot <- id_plot_data %>%
 
 # prepare the data for the proportion of gene class in each tool
 
+
+
 df_plot <- unigenes %>% 
   filter(tool %in% basic_tools) %>% 
   group_by(tool, tools_labels, tools_db, gene_class) %>% 
@@ -1164,17 +1164,20 @@ df_plot <- unigenes %>%
   group_by(gene_class) %>%
   filter(max(p, na.rm = TRUE) >= 0.05) %>%  
   ungroup() %>%
-  # change the name of gene classes to fit in the plot
   mutate(gene_class = gsub(" beta-lactamase","", gene_class)) %>%
   mutate(gene_class = gsub("rifampin inactivation enzyme","RIF-inact.", gene_class)) %>%
-  mutate(gene_class = gsub("MFS efflux pump","MFS efflux", gene_class)) %>%
   mutate(gene_class = gsub("efflux pump","efflux", gene_class)) %>%
   mutate(gene_class = gsub("beta-lactam modulation resistance","beta-lactam\nmod.", gene_class)) %>%
-  mutate(gene_class = gsub("target-modifying enzyme","target-modif.\nenzyme", gene_class)) %>%
-  #mutate(gene_class = gsub("RIF-inact.", "RIF-inact.\nenz.",gene_class)) %>%
+  mutate(gene_class = gsub("target-modifying enzyme","target-modif.\nenz.", gene_class)) %>%
   mutate(gene_class = gsub("self-resistance", "self-\nresistance",gene_class)) %>%
-  mutate(gene_class = gsub("cell wall charge","cell wall\ncharge", gene_class)) %>%
-  mutate(gene_class = gsub("self-resistance","self-resistance", gene_class)) 
+  mutate(gene_class = gsub("cell wall charge","cell wall\ncharge", gene_class)) %>% 
+  mutate(gene_class = gsub("bifunctional aminoglycoside","bifunct. aminoglyc.", gene_class)) %>%
+  mutate(gene_class = gsub("host-dependent nutrient acquisition","nutrient acquisition", gene_class)) %>%
+  mutate(gene_class = gsub("permeability modulation","permeability mod.", gene_class)) %>% 
+  mutate(gene_class = gsub("antibiotic sequestration","AB sequestration", gene_class)) %>% 
+  mutate(gene_class = gsub("resistance by absence","RES by absence", gene_class))
+
+
 
 # plot the heatmap of the proportion of each gene class by tool
 df_plot1 <-  df_plot %>% 
@@ -1631,8 +1634,9 @@ left1 <- main_abundance_left | main_abundance_right
 gene_levels <- levels(df_abundance_class_human$gene)
 gene_levels <- gsub(" beta-lactamase","", gene_levels)
 gene_levels <- gsub("cell wall ","cell\nwall\n", gene_levels)
-gene_levels <- gsub("MFS efflux pump","MFS\nefflux", gene_levels)
 gene_levels <- gsub("efflux pump","efflux", gene_levels)
+
+
 
 
 # calculate the class "other" comprising all other classes not in top_abundance
@@ -1653,7 +1657,6 @@ df_abundance_class_all <- abundance_class %>%
 df_a0 <- df_abundance_class_all  %>% 
   mutate(gene = gsub(" beta-lactamase","", gene)) %>%
   mutate(gene = gsub("cell wall ","cell\nwall\n", gene)) %>%
-  mutate(gene = gsub("MFS efflux pump","MFS\nefflux", gene)) %>%
   mutate(gene = gsub("efflux pump","efflux", gene)) %>%
   mutate(gene = factor(gene, levels = gene_levels)) 
 
@@ -1929,285 +1932,239 @@ u3_plot3 <- umap3.1 %>%
                                                       color = "black", stroke = 0.4)), shape = "none")  
 
 
-#### PCA and PCoA
-
-meta_cols <- c("sample", "tools_labels", "tool", "tools_db", "texture")
-
-build_mat <- function(d, value, transform = "log") {
-  w <- d %>% pivot_wider(id_cols = all_of(meta_cols), names_from = gene,
-                         values_from = {{ value }}, values_fn = sum, values_fill = 0)
-  if(transform == "log"){
-    m <- log10(as.matrix(dplyr::select(w, -all_of(meta_cols))) + 1)
-  } else {
-    if(transform == "sqrt"){
-      m <- sqrt(as.matrix(dplyr::select(w, -all_of(meta_cols)))) }
-     else {
-    m <- as.matrix(dplyr::select(w, -all_of(meta_cols))) }
-  }
-  keep <- rowSums(m) > 0
-  list(w = w[keep, ], m = m[keep, apply(m[keep, ], 2, var) > 0, drop = FALSE])
-}
-
-## ---- PCA ---------------------------------------------------------------
-
-joint_pca <- function(d, value, seed = 1, transform = "log", center = T, scale = F) {
-  x <- build_mat(d, {{ value }}, transform)
-  set.seed(seed)
-  p <- prcomp(x$m, center = center, scale. = scale)
-  ve <- round(100 * p$sdev^2 / sum(p$sdev^2), 1)
-  out <- tibble(x$w[, meta_cols], u1 = p$x[, 1], u2 = p$x[, 2])
-  attr(out, "var_exp") <- ve[1:2]
-  out
-}
-
-
-## ---- PCoA (Bray-Curtis) ------------------------------------------------
-
-joint_pcoa <- function(d, value, seed = 1, method = "bray", transform = "log") {
-  x <- build_mat(d, {{ value }}, transform)
-  set.seed(seed)
-  dm <- vegan::vegdist(x$m, method = method)
-  p  <- cmdscale(dm, k = 2, eig = TRUE)
-  ve <- round(100 * p$eig[1:2] / sum(p$eig[p$eig > 0]), 1)
-  out <- tibble(x$w[, meta_cols], u1 = p$points[, 1], u2 = p$points[, 2])
-  attr(out, "var_exp") <- ve
-  out
-}
-
-place_plot <- function(d, which_place, pal, title = NULL, colour_var = tool) {
-  ve <- attr(d, "var_exp")
-  lab <- if (is.null(ve)) c("UMAP1", "UMAP2")
-  else sprintf(c("Axis1 (%.1f%%)", "Axis2 (%.1f%%)"), ve)
-  d %>%
-    mutate(al = place == which_place) %>%
-    ggplot(aes(u1, u2, colour = {{ colour_var }}, fill = {{ colour_var }},
-               shape = texture, size = al, alpha = al)) +
-    geom_point(color = "black", stroke = .2, key_glyph = draw_key_point_line) +
-    scale_size_manual(values = c("TRUE" = 0.7, "FALSE" = 0.05), guide = "none") +
-    scale_colour_manual(values = pal, name = "") +
-    scale_fill_manual(values = pal, name = "") +
-    scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.1), guide = "none") +
-    scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
-    guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1), nrow = 2),
-           fill = guide_legend(nrow = 2, override.aes = list(shape = shape_tools,
-                                                             color = "black", stroke = 0.4)),
-           shape = "none") +
-    theme1 +
-    theme(plot.subtitle = element_text(size = general_size, color = "black")) +
-    xlab(lab[1]) + ylab(lab[2]) +
-    labs(title = title, subtitle = which_place)
-}
-
-
-place_plot_2 <- function(d, which_place, pal, title = NULL, colour_var = tool) {
-  ve <- attr(d, "var_exp")
-  lab <- if (is.null(ve)) c("UMAP1", "UMAP2")
-  else sprintf(c("Axis1 (%.1f%%)", "Axis2 (%.1f%%)"), ve)
-  d %>%
-    mutate(al = habitat == which_place) %>%
-    ggplot(aes(u1, u2, colour = {{ colour_var }}, fill = {{ colour_var }},
-               shape = texture, size = al, alpha = al)) +
-    geom_point(color = "black", stroke = .2, key_glyph = draw_key_point_line) +
-    scale_size_manual(values = c("TRUE" = 0.7, "FALSE" = 0.1), guide = "none") +
-    scale_colour_manual(values = pal, name = "") +
-    scale_fill_manual(values = pal, name = "") +
-    scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.13), guide = "none") +
-    scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
-    guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1), nrow = 2),
-           fill = guide_legend(nrow = 2, override.aes = list(shape = shape_tools,
-                                                             color = "black", stroke = 0.4)),
-           shape = "none") +
-    theme1 +
-    theme(plot.subtitle = element_text(size = general_size, color = "black")) +
-    xlab(lab[1]) + ylab(lab[2]) +
-    labs(title = title, subtitle = which_place)
-}
-
-
-#pca1  <- joint_pca(hg, abundance)
-pca1  <- joint_pca(abundance_class, abundance, transform = "log")
-
-#pcoa1 <- joint_pcoa(hg, abundance)
-set.seed(2030)
-
-ids <- umap3 %>%
-  distinct(sample, place, habitat) %>%
-  group_by(habitat) %>%
-  slice_sample(n = 200) %>% 
-  ungroup() %>% 
-  distinct(sample, place) %>%
-  group_by(place) %>%
-  slice_sample(n = 300) %>% 
-  ungroup()
-
-ids2 <- metadata0 %>%
-  #filter(!sample %in% as.character(ids$sample)) %>% 
-  mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-                        ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) %>% 
-  distinct(sample, place, habitat) %>%
-  group_by(habitat) %>%
-  slice_sample(n = 300) %>% 
-  ungroup() %>% 
-  distinct(sample, place) %>%
-  group_by(place) %>%
-  slice_sample(n = 1000) %>% 
-  ungroup()
-
-
-by_place_split_tool_pcoa <- list()
-by_place_split_tool_pca <- list()
-by_tool_split_place_pcoa <- list()
-by_tool_split_place_pca <- list()
-
-places <- c("Gut-associated", "Human (non-gut)","External")
-
-for(j in 1:length(places)){
-  
-  print(paste("running pcoa", places[j]))
-  by_place_split_tool_pcoa[[j]] <- joint_pcoa(
-    abundance_class %>% 
-      filter(sample %in% unique(as.vector(ids2$sample[ids2$place %in% places[j]]))), 
-    abundance, transform = "log")
-  by_place_split_tool_pcoa[[j]]$habitat <- abundance_class$habitat[match(by_place_split_tool_pcoa[[j]]$sample, abundance_class$sample)]
-  by_place_split_tool_pcoa[[j]] <- by_place_split_tool_pcoa[[j]] %>% 
-    mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-                          ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-  
-  print(paste("running pca", places[j]))
-  by_place_split_tool_pca[[j]] <- joint_pca(
-    abundance_class %>% 
-      filter(sample %in% unique(as.vector(ids2$sample[ids2$place %in% places[j]]))), 
-    abundance, transform = "log")
-  
-  by_place_split_tool_pca[[j]]$habitat <- abundance_class$habitat[match(by_place_split_tool_pca[[j]]$sample, abundance_class$sample)]
-  by_place_split_tool_pca[[j]] <- by_place_split_tool_pca[[j]] %>% 
-    mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-                          ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-  
-}  
-
-p1_pcoa <- place_plot(by_place_split_tool_pcoa[[1]], "Gut-associated",        pal_tool,  colour_var = tools_labels)
-p2_pcoa <- place_plot(by_place_split_tool_pcoa[[2]], "Human (non-gut)",  pal_10_q)
-p3_pcoa <- place_plot(by_place_split_tool_pcoa[[3]], "External", pal_10_q)
-
-
-p1_pca <- place_plot(by_place_split_tool_pca[[1]], "Gut-associated",        pal_tool,  colour_var = tools_labels)
-
-pca_gut <-  place_plot_2(by_place_split_tool_pca[[1]] , "human gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCA")|
- place_plot_2(by_place_split_tool_pca[[1]] , "pig gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-          place_plot_2(by_place_split_tool_pca[[1]], "dog gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-   place_plot_2(by_place_split_tool_pca[[1]], "cat gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-   place_plot_2(by_place_split_tool_pca[[1]], "mouse gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
-
-
-pcoa_gut <-  place_plot_2(by_place_split_tool_pcoa[[1]] , "human gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCoA")|
-  place_plot_2(by_place_split_tool_pcoa[[1]] , "pig gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[1]], "dog gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[1]], "cat gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[1]], "mouse gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
-
-
-pca_nongut <-  place_plot_2(by_place_split_tool_pca[[2]] , "human nose",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCA") |
-  place_plot_2(by_place_split_tool_pca[[2]] , "human skin",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pca[[2]], "human vagina",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pca[[2]], "human oral",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
-
-pcoa_nongut <-  place_plot_2(by_place_split_tool_pcoa[[2]] , "human nose",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")+ ggtitle("PCoA") |
-  place_plot_2(by_place_split_tool_pcoa[[2]] , "human skin",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[2]], "human vagina",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[2]], "human oral",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
-
-pca_external <-  place_plot_2(by_place_split_tool_pca[[3]] , "wastewater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCA") |
-  place_plot_2(by_place_split_tool_pca[[3]] , "marine",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pca[[3]], "soil",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pca[[3]], "freshwater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
-
-pcoa_external <-  place_plot_2(by_place_split_tool_pcoa[[3]] , "wastewater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCoA")|
-  place_plot_2(by_place_split_tool_pcoa[[3]] , "marine",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[3]], "soil",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
-  place_plot_2(by_place_split_tool_pcoa[[3]], "freshwater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
-
-p2_pca <- place_plot(by_place_split_tool_pca[[2]], "Human (non-gut)",  pal_10_q)
-p3_pca <- place_plot(by_place_split_tool_pca[[3]], "External", pal_10_q)
-
-
-
-pca_gut / pcoa_gut
-pca_nongut / pcoa_nongut
-pca_external / pcoa_external
-
-#pcoa3 <- joint_pcoa(abundance_class %>% filter(sample %in% 
-#                                                 unique(c(#as.vector(ids2$sample), 
-#                                                   as.vector(ids2$sample)))), 
-#                    abundance)
-
-
-#pcoa3$habitat <- abundance_class$habitat[match(pcoa3$sample, abundance_class$sample)]
-#pcoa3 <- pcoa3 %>% 
-#  mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-#                        ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-
-
-#pcoa3$habitat <- abundance_class$habitat[match(pcoa3$sample, abundance_class$sample)]
-#pcoa3 <- pcoa3 %>% 
-#  mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-#                        ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-
-
-pca1$habitat <- abundance_class$habitat[match(pca1$sample, abundance_class$sample)]
-pca1 <- pca1 %>% 
-  mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-                        ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-
-#pca2$habitat <- abundance_class$habitat[match(pca1$sample, abundance_class$sample)]
-#pca2 <- pca2 %>% 
-#  mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-#                        ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-
-#pca3$habitat <- abundance_class$habitat[match(pca1$sample, abundance_class$sample)]
-#pca3 <- pca3 %>% 
-#  mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
-#                        ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
-
-
-p1 <- place_plot(pca1[pca1$sample %in% umap3.1$sample,], "External",        pal_tool,  colour_var = tools_labels)
-p2 <- place_plot(pca1[pca1$sample %in% umap3.1$sample,], "Gut-associated",  pal_10_q,  title = "c")
-p3 <- place_plot(pca1[pca1$sample %in% umap3.1$sample,], "Human (non-gut)", pal_10_q)
-
-
-
-p111 <- place_plot(pca1[pca1$sample %in% umap3.1$sample ,], "External",        pal_tool,  colour_var = tools_labels)
-p222 <- place_plot(pca1[pca1$sample %in% umap3.1$sample ,], "Gut-associated",  pal_10_q,  title = "c")
-p333 <- place_plot(pca1[pca1$sample %in% umap3.1$sample ,], "Human (non-gut)", pal_10_q)
-
-#p1111 <- place_plot(pca2[pca2$sample %in% umap3.1$sample ,], "External",        pal_tool,  colour_var = tools_labels)
-#p2222 <- place_plot(pca2[pca2$sample %in% umap3.1$sample ,], "Gut-associated",  pal_10_q,  title = "c")
-#p3332 <- place_plot(pca2[pca2$sample %in% umap3.1$sample ,], "Human (non-gut)", pal_10_q)
-
-
-p2 +xlab("") +ylab("PC2") | p3 +xlab("PC1") +ylab("")| p1 +xlab("") +ylab("")
-
-
-
-#p11111 <- place_plot(pca3[pca3$sample %in% umap3.1$sample ,], "External",        pal_tool,  colour_var = tools_labels)
-#p22222 <- place_plot(pca3[pca3$sample %in% umap3.1$sample ,], "Gut-associated",  pal_10_q,  title = "c")
-#p33333 <- place_plot(pca3[pca3$sample %in% umap3.1$sample ,], "Human (non-gut)", pal_10_q)
-
-p222 +xlab("") +ylab("PC2") | p333 +xlab("PC1") +ylab("")| p111 +xlab("") +ylab("")
-#p2222 +xlab("") +ylab("PC2") | p3333 +xlab("PC1") +ylab("")| p1111 +xlab("") +ylab("")
-#p22222 +xlab("") +ylab("PC2") | p33333 +xlab("PC1") +ylab("")| p11111 +xlab("") +ylab("")
-
-
-#p11 <- place_plot(pcoa3[pcoa3$sample %in% umap3.1$sample,], "External",        pal_tool,  colour_var = tools_labels)
-#p22 <- place_plot(pcoa3[pcoa3$sample %in% umap3.1$sample,], "Gut-associated",  pal_10_q,  title = "c")
-#p33 <- place_plot(pcoa3[pcoa3$sample %in% umap3.1$sample,], "Human (non-gut)", pal_10_q)
-
-#p22 +xlab("") + ylab("PCo2") | p33 +xlab("PCo1") +ylab("")| p11 +xlab("") +ylab("")
+# #### PCA and PCoA
+# 
+# meta_cols <- c("sample", "tools_labels", "tool", "tools_db", "texture")
+# 
+# build_mat <- function(d, value, transform = "log") {
+#   w <- d %>% pivot_wider(id_cols = all_of(meta_cols), names_from = gene,
+#                          values_from = {{ value }}, values_fn = sum, values_fill = 0)
+#   if(transform == "log"){
+#     m <- log10(as.matrix(dplyr::select(w, -all_of(meta_cols))) + 1)
+#   } else {
+#     if(transform == "sqrt"){
+#       m <- sqrt(as.matrix(dplyr::select(w, -all_of(meta_cols)))) }
+#      else {
+#     m <- as.matrix(dplyr::select(w, -all_of(meta_cols))) }
+#   }
+#   keep <- rowSums(m) > 0
+#   list(w = w[keep, ], m = m[keep, apply(m[keep, ], 2, var) > 0, drop = FALSE])
+# }
+# 
+# ## ---- PCA ---------------------------------------------------------------
+# 
+# joint_pca <- function(d, value, seed = 1, transform = "log", center = T, scale = F) {
+#   x <- build_mat(d, {{ value }}, transform)
+#   set.seed(seed)
+#   p <- prcomp(x$m, center = center, scale. = scale)
+#   ve <- round(100 * p$sdev^2 / sum(p$sdev^2), 1)
+#   out <- tibble(x$w[, meta_cols], u1 = p$x[, 1], u2 = p$x[, 2])
+#   attr(out, "var_exp") <- ve[1:2]
+#   out
+# }
+# 
+# 
+# ## ---- PCoA (Bray-Curtis) ------------------------------------------------
+# 
+# joint_pcoa <- function(d, value, seed = 1, method = "bray", transform = "log") {
+#   x <- build_mat(d, {{ value }}, transform)
+#   set.seed(seed)
+#   dm <- vegan::vegdist(x$m, method = method)
+#   p  <- cmdscale(dm, k = 2, eig = TRUE)
+#   ve <- round(100 * p$eig[1:2] / sum(p$eig[p$eig > 0]), 1)
+#   out <- tibble(x$w[, meta_cols], u1 = p$points[, 1], u2 = p$points[, 2])
+#   attr(out, "var_exp") <- ve
+#   out
+# }
+# 
+# place_plot <- function(d, which_place, pal, title = NULL, colour_var = tool) {
+#   ve <- attr(d, "var_exp")
+#   lab <- if (is.null(ve)) c("UMAP1", "UMAP2")
+#   else sprintf(c("Axis1 (%.1f%%)", "Axis2 (%.1f%%)"), ve)
+#   d %>%
+#     mutate(al = place == which_place) %>%
+#     ggplot(aes(u1, u2, colour = {{ colour_var }}, fill = {{ colour_var }},
+#                shape = texture, size = al, alpha = al)) +
+#     geom_point(color = "black", stroke = .2, key_glyph = draw_key_point_line) +
+#     scale_size_manual(values = c("TRUE" = 0.7, "FALSE" = 0.05), guide = "none") +
+#     scale_colour_manual(values = pal, name = "") +
+#     scale_fill_manual(values = pal, name = "") +
+#     scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.1), guide = "none") +
+#     scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
+#     guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1), nrow = 2),
+#            fill = guide_legend(nrow = 2, override.aes = list(shape = shape_tools,
+#                                                              color = "black", stroke = 0.4)),
+#            shape = "none") +
+#     theme1 +
+#     theme(plot.subtitle = element_text(size = general_size, color = "black")) +
+#     xlab(lab[1]) + ylab(lab[2]) +
+#     labs(title = title, subtitle = which_place)
+# }
+# 
+# 
+# place_plot_2 <- function(d, which_place, pal, title = NULL, colour_var = tool) {
+#   ve <- attr(d, "var_exp")
+#   lab <- if (is.null(ve)) c("UMAP1", "UMAP2")
+#   else sprintf(c("Axis1 (%.1f%%)", "Axis2 (%.1f%%)"), ve)
+#   d %>%
+#     mutate(al = habitat == which_place) %>%
+#     ggplot(aes(u1, u2, colour = {{ colour_var }}, fill = {{ colour_var }},
+#                shape = texture, size = al, alpha = al)) +
+#     geom_point(color = "black", stroke = .2, key_glyph = draw_key_point_line) +
+#     scale_size_manual(values = c("TRUE" = 0.7, "FALSE" = 0.1), guide = "none") +
+#     scale_colour_manual(values = pal, name = "") +
+#     scale_fill_manual(values = pal, name = "") +
+#     scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.13), guide = "none") +
+#     scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
+#     guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1), nrow = 2),
+#            fill = guide_legend(nrow = 2, override.aes = list(shape = shape_tools,
+#                                                              color = "black", stroke = 0.4)),
+#            shape = "none") +
+#     theme1 +
+#     theme(plot.subtitle = element_text(size = general_size, color = "black")) +
+#     xlab(lab[1]) + ylab(lab[2]) +
+#     labs(title = title, subtitle = which_place)
+# }
+# 
+# 
+# #pca1  <- joint_pca(hg, abundance)
+# pca1  <- joint_pca(abundance_class, abundance, transform = "log")
+# 
+# #pcoa1 <- joint_pcoa(hg, abundance)
+# set.seed(2030)
+# 
+# ids <- umap3 %>%
+#   distinct(sample, place, habitat) %>%
+#   group_by(habitat) %>%
+#   slice_sample(n = 200) %>% 
+#   ungroup() %>% 
+#   distinct(sample, place) %>%
+#   group_by(place) %>%
+#   slice_sample(n = 300) %>% 
+#   ungroup()
+# 
+# ids2 <- metadata0 %>%
+#   mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
+#                         ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) %>% 
+#   distinct(sample, place, habitat) %>%
+#   group_by(habitat) %>%
+#   slice_sample(n = 300) %>% 
+#   ungroup() %>% 
+#   distinct(sample, place) %>%
+#   group_by(place) %>%
+#   slice_sample(n = 1000) %>% 
+#   ungroup()
+# 
+# 
+# by_place_split_tool_pcoa <- list()
+# by_place_split_tool_pca <- list()
+# by_tool_split_place_pcoa <- list()
+# by_tool_split_place_pca <- list()
+# 
+# places <- c("Gut-associated", "Human (non-gut)","External")
+# 
+# for(j in 1:length(places)){
+#   
+#   print(paste("running pcoa", places[j]))
+#   by_place_split_tool_pcoa[[j]] <- joint_pcoa(
+#     abundance_class %>% 
+#       filter(sample %in% unique(as.vector(ids2$sample[ids2$place %in% places[j]]))), 
+#     abundance, transform = "log")
+#   by_place_split_tool_pcoa[[j]]$habitat <- abundance_class$habitat[match(by_place_split_tool_pcoa[[j]]$sample, abundance_class$sample)]
+#   by_place_split_tool_pcoa[[j]] <- by_place_split_tool_pcoa[[j]] %>% 
+#     mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
+#                           ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
+#   
+#   print(paste("running pca", places[j]))
+#   by_place_split_tool_pca[[j]] <- joint_pca(
+#     abundance_class %>% 
+#       filter(sample %in% unique(as.vector(ids2$sample[ids2$place %in% places[j]]))), 
+#     abundance, transform = "log")
+#   
+#   by_place_split_tool_pca[[j]]$habitat <- abundance_class$habitat[match(by_place_split_tool_pca[[j]]$sample, abundance_class$sample)]
+#   by_place_split_tool_pca[[j]] <- by_place_split_tool_pca[[j]] %>% 
+#     mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
+#                           ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
+#   
+# }  
+# 
+# p1_pcoa <- place_plot(by_place_split_tool_pcoa[[1]], "Gut-associated",        pal_tool,  colour_var = tools_labels)
+# p2_pcoa <- place_plot(by_place_split_tool_pcoa[[2]], "Human (non-gut)",  pal_10_q)
+# p3_pcoa <- place_plot(by_place_split_tool_pcoa[[3]], "External", pal_10_q)
+# 
+# 
+# p1_pca <- place_plot(by_place_split_tool_pca[[1]], "Gut-associated",        pal_tool,  colour_var = tools_labels)
+# 
+# pca_gut <-  place_plot_2(by_place_split_tool_pca[[1]] , "human gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCA")|
+#  place_plot_2(by_place_split_tool_pca[[1]] , "pig gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#           place_plot_2(by_place_split_tool_pca[[1]], "dog gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#    place_plot_2(by_place_split_tool_pca[[1]], "cat gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#    place_plot_2(by_place_split_tool_pca[[1]], "mouse gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
+# 
+# 
+# pcoa_gut <-  place_plot_2(by_place_split_tool_pcoa[[1]] , "human gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCoA")|
+#   place_plot_2(by_place_split_tool_pcoa[[1]] , "pig gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[1]], "dog gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[1]], "cat gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[1]], "mouse gut",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
+# 
+# 
+# pca_nongut <-  place_plot_2(by_place_split_tool_pca[[2]] , "human nose",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCA") |
+#   place_plot_2(by_place_split_tool_pca[[2]] , "human skin",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pca[[2]], "human vagina",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pca[[2]], "human oral",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
+# 
+# pcoa_nongut <-  place_plot_2(by_place_split_tool_pcoa[[2]] , "human nose",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")+ ggtitle("PCoA") |
+#   place_plot_2(by_place_split_tool_pcoa[[2]] , "human skin",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[2]], "human vagina",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[2]], "human oral",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
+# 
+# pca_external <-  place_plot_2(by_place_split_tool_pca[[3]] , "wastewater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCA") |
+#   place_plot_2(by_place_split_tool_pca[[3]] , "marine",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pca[[3]], "soil",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pca[[3]], "freshwater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
+# 
+# pcoa_external <-  place_plot_2(by_place_split_tool_pcoa[[3]] , "wastewater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("") + ggtitle("PCoA")|
+#   place_plot_2(by_place_split_tool_pcoa[[3]] , "marine",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[3]], "soil",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")|
+#   place_plot_2(by_place_split_tool_pcoa[[3]], "freshwater",        pal_tool,  colour_var = tools_labels)  + xlab("") + ylab("")
+# 
+# p2_pca <- place_plot(by_place_split_tool_pca[[2]], "Human (non-gut)",  pal_10_q)
+# p3_pca <- place_plot(by_place_split_tool_pca[[3]], "External", pal_10_q)
+# 
+# 
+# 
+# pca_gut / pcoa_gut
+# pca_nongut / pcoa_nongut
+# pca_external / pcoa_external
+# 
+# 
+# 
+# pca1$habitat <- abundance_class$habitat[match(pca1$sample, abundance_class$sample)]
+# pca1 <- pca1 %>% 
+#   mutate(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), "External", 
+#                         ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) 
+# 
+# 
+# 
+# p1 <- place_plot(pca1[pca1$sample %in% umap3.1$sample,], "External",        pal_tool,  colour_var = tools_labels)
+# p2 <- place_plot(pca1[pca1$sample %in% umap3.1$sample,], "Gut-associated",  pal_10_q,  title = "c")
+# p3 <- place_plot(pca1[pca1$sample %in% umap3.1$sample,], "Human (non-gut)", pal_10_q)
+# 
+# 
+# 
+# p111 <- place_plot(pca1[pca1$sample %in% umap3.1$sample ,], "External",        pal_tool,  colour_var = tools_labels)
+# p222 <- place_plot(pca1[pca1$sample %in% umap3.1$sample ,], "Gut-associated",  pal_10_q,  title = "c")
+# p333 <- place_plot(pca1[pca1$sample %in% umap3.1$sample ,], "Human (non-gut)", pal_10_q)
+# 
+# 
+# p2 +xlab("") +ylab("PC2") | p3 +xlab("PC1") +ylab("")| p1 +xlab("") +ylab("")
+# 
+# 
+# p222 +xlab("") +ylab("PC2") | p333 +xlab("PC1") +ylab("")| p111 +xlab("") +ylab("")
 
 ##
 
-
-#u3_plot2 + xlab("") | u3_plot3 + ylab("") | u3_plot1 + ylab("") + xlab("")
 
 main_abundance_left <- 
   ((abu_plots[[1]] + theme(axis.text.x = element_blank(), strip.text.x = element_blank()) + xlab("") + ylab("") + ggtitle("a")) / 
@@ -2253,12 +2210,12 @@ w <- hg %>% filter(!is.na(new_level), sample %in% ids) %>%
   pivot_wider(id_cols = c(sample, tools_labels), names_from = new_level,
               values_from = abundance, values_fn = sum, values_fill = 0)
 
-m <- log10(as.matrix(dplyr::select(w, -sample, -tools_labels)) + 1)
-d <- vegan::vegdist(m, method = "euclidean")     # about 5,000 rows, about 12 million distances
+# m <- log10(as.matrix(dplyr::select(w, -sample, -tools_labels)) + 1)
+# d <- vegan::vegdist(m, method = "euclidean")     # about 5,000 rows, about 12 million distances
 
 # pipeline effect, permutations restricted within sample
-vegan::adonis2(d ~ tools_labels, data = w,
-               permutations = permute::how(blocks = w$sample, nperm = 199))
+# vegan::adonis2(d ~ tools_labels, data = w,
+#               permutations = permute::how(blocks = w$sample, nperm = 199))
 
 
 
@@ -2292,80 +2249,77 @@ ggsave("code_R_analysis/output_plots/sup_abundance.svg", sup_abundance, width = 
 
 # for the pan and core, define only one metric name for both and add the type of data (core or pan)
 
-pan_core <- bind_rows(pan %>% mutate(metric = "Pan-resistome") %>% 
-                        group_by(metric, tool, habitat, texture) %>% 
-                        summarise(size = sum(p_pan), .groups = "drop"),
-                      
-                      core %>% mutate(metric = "Core-resistome") %>% 
-                        group_by(metric, tool, habitat, texture) %>% 
-                        summarise(size = n_distinct(centroid), .groups = "drop"))
-
-# plot the pan resistome
-
-p4a1 <- pan_core %>% filter(metric %in% "Pan-resistome") %>% 
-  filter(habitat %in% c("human gut", "pig gut", "wastewater", "marine", "freshwater", "soil")) %>% 
-  ggplot(aes(y = fct_rev(tool), x =  size)) +
-  geom_point(aes(fill = tool, shape = texture),  color = "black", stroke = 0.3, size = 1.7) + 
-  facet_grid(habitat ~ metric, scales = "free") +
-  scale_fill_manual(values = pal_10_q[1:10], labels = 
-                      gsub("ABRicate-", "ABRicate-\n", 
-                           gsub("AMRFinderPlus", "AMRFinder-\nPlus", 
-                                gsub("RGI-DIAMOND", "RGI", basic_tools)))) +
-  scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
-  theme_minimal() +
-  ylab("") +
-  xlab("Number of ARGs") +
-  labs(fill = "") +
-  ggtitle("a") + 
-  geom_hline(yintercept = 0, color = "black", linewidth = 0.5) +
-  theme1 +
-  geom_segment(aes(x = 0, xend = size, y = tool, yend = tool, color = tool), linewidth = 0.2, show.legend = F) +
-  scale_color_manual(values = pal_10_q) +
-  guides(fill = guide_legend(
-    override.aes = list(
-      shape = shape_tools,
-      color  = pal_10_q[1:10])), shape = "none") + 
-  theme(axis.text.y = element_blank(), 
-        strip.text.x = element_text(size = general_size, vjust = 0, hjust = 0.5),
-        strip.text.y = element_text(size = general_size, vjust = 0.5, hjust = 0.5, angle = 0),
-        legend.position = "bottom",
-        panel.grid.major.y = element_blank(),
-        panel.grid.minor.y = element_blank(),
-        panel.border = element_blank(),
-        plot.margin = margin(5, 0, 0, 0, unit = "pt")) +
-  scale_x_reverse(labels = label_comma()) 
-
-# plot the core resistome
-
-p4a2 <- pan_core %>% filter(!metric %in% "Pan-resistome") %>% 
-  filter(habitat %in% c("human gut", "pig gut", "wastewater", "marine", "freshwater", "soil")) %>% 
-  filter(tool %in% basic_tools) %>%
-  ggplot(aes(y = fct_rev(tool), x =  size)) +
-  geom_point(aes(fill = tool, shape = texture),  color = "black", stroke = 0.3, size = 1.7) + 
-  facet_grid(habitat ~ metric, scales = "free") +
-  scale_fill_manual(values = pal_10_q) +
-  scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
-  geom_segment(aes(x = 0, xend = size, y = tool, yend = tool, color = tool), linewidth = 0.2, show.legend = F) +
-  scale_color_manual(values = pal_10_q) +
-  theme_minimal() +
-  ylab("") +
-  xlab("Number of ARGs") + 
-  ggtitle("b") + 
-  geom_hline(yintercept = 0, color = "black", linewidth = 0.5) +
-  theme1 +
-  theme(axis.text.y = element_blank(), 
-        strip.text.x = element_text(size = general_size, vjust = 0.5, hjust = 0.5),
-        panel.grid.major.y = element_blank(),
-        panel.grid.minor.y = element_blank(),
-        strip.text.y = element_blank(),
-        panel.border = element_blank(),
-        plot.margin = margin(5, 0, 0, 0, unit = "pt")) +
-  scale_x_continuous(labels = label_comma()) 
-
-# merge pan and core resistome and add the legend of the plot 
-
-panel1 <- (p4a1 + theme(legend.position = "none") | p4a2) + patchwork::plot_layout(widths = c(1,1))
-p4 <- (panel1 / (g_legend(p4a1) )) + patchwork::plot_layout(heights = c(12,1))
+# pan_core <- bind_rows(pan %>% mutate(metric = "Pan-resistome") %>% 
+#                         group_by(metric, tool, habitat, texture) %>% 
+#                         summarise(size = sum(p_pan), .groups = "drop"),
+#                       
+#                       core %>% mutate(metric = "Core-resistome") %>% 
+#                         group_by(metric, tool, habitat, texture) %>% 
+#                         summarise(size = n_distinct(centroid), .groups = "drop"))
+# 
+# p4a1 <- pan_core %>% filter(metric %in% "Pan-resistome") %>% 
+#   filter(habitat %in% c("human gut", "pig gut", "wastewater", "marine", "freshwater", "soil")) %>% 
+#   ggplot(aes(y = fct_rev(tool), x =  size)) +
+#   geom_point(aes(fill = tool, shape = texture),  color = "black", stroke = 0.3, size = 1.7) + 
+#   facet_grid(habitat ~ metric, scales = "free") +
+#   scale_fill_manual(values = pal_10_q[1:10], labels = 
+#                       gsub("ABRicate-", "ABRicate-\n", 
+#                            gsub("AMRFinderPlus", "AMRFinder-\nPlus", 
+#                                 gsub("RGI-DIAMOND", "RGI", basic_tools)))) +
+#   scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
+#   theme_minimal() +
+#   ylab("") +
+#   xlab("Number of ARGs") +
+#   labs(fill = "") +
+#   ggtitle("a") + 
+#   geom_hline(yintercept = 0, color = "black", linewidth = 0.5) +
+#   theme1 +
+#   geom_segment(aes(x = 0, xend = size, y = tool, yend = tool, color = tool), linewidth = 0.2, show.legend = F) +
+#   scale_color_manual(values = pal_10_q) +
+#   guides(fill = guide_legend(
+#     override.aes = list(
+#       shape = shape_tools,
+#       color  = pal_10_q[1:10])), shape = "none") + 
+#   theme(axis.text.y = element_blank(), 
+#         strip.text.x = element_text(size = general_size, vjust = 0, hjust = 0.5),
+#         strip.text.y = element_text(size = general_size, vjust = 0.5, hjust = 0.5, angle = 0),
+#         legend.position = "bottom",
+#         panel.grid.major.y = element_blank(),
+#         panel.grid.minor.y = element_blank(),
+#         panel.border = element_blank(),
+#         plot.margin = margin(5, 0, 0, 0, unit = "pt")) +
+#   scale_x_reverse(labels = label_comma()) 
+# 
+# 
+# p4a2 <- pan_core %>% filter(!metric %in% "Pan-resistome") %>% 
+#   filter(habitat %in% c("human gut", "pig gut", "wastewater", "marine", "freshwater", "soil")) %>% 
+#   filter(tool %in% basic_tools) %>%
+#   ggplot(aes(y = fct_rev(tool), x =  size)) +
+#   geom_point(aes(fill = tool, shape = texture),  color = "black", stroke = 0.3, size = 1.7) + 
+#   facet_grid(habitat ~ metric, scales = "free") +
+#   scale_fill_manual(values = pal_10_q) +
+#   scale_shape_manual(values = c("no" = 21, "yes" = 24)) +
+#   geom_segment(aes(x = 0, xend = size, y = tool, yend = tool, color = tool), linewidth = 0.2, show.legend = F) +
+#   scale_color_manual(values = pal_10_q) +
+#   theme_minimal() +
+#   ylab("") +
+#   xlab("Number of ARGs") + 
+#   ggtitle("b") + 
+#   geom_hline(yintercept = 0, color = "black", linewidth = 0.5) +
+#   theme1 +
+#   theme(axis.text.y = element_blank(), 
+#         strip.text.x = element_text(size = general_size, vjust = 0.5, hjust = 0.5),
+#         panel.grid.major.y = element_blank(),
+#         panel.grid.minor.y = element_blank(),
+#         strip.text.y = element_blank(),
+#         panel.border = element_blank(),
+#         plot.margin = margin(5, 0, 0, 0, unit = "pt")) +
+#   scale_x_continuous(labels = label_comma()) 
+# 
+# 
+# 
+# panel1 <- (p4a1 + theme(legend.position = "none") | p4a2) + patchwork::plot_layout(widths = c(1,1))
+# p4 <- (panel1 / (g_legend(p4a1) )) + patchwork::plot_layout(heights = c(12,1))
 
 #ggsave("code_R_analysis/output_plots/fig4.svg", p4, width = 120, height = 140, unit = "mm")
 
@@ -2398,7 +2352,6 @@ pc <- pan_core_wide %>%
 
 
 
-
 pan_core_sum <- pan_core_wide %>% 
   group_by(tool, habitat, texture) %>% 
   summarise(Pan = sum(Pan), Core = sum(Core)) %>% 
@@ -2420,36 +2373,6 @@ lims_pan_core <- pan_core_sum %>%
   summarise(minr = min(r), maxr = max(r),
             minpan = min(Pan), maxpan = max(Pan),
             mincore = min(Core), maxcore = max(Core))
-
-p_ratio <- pan_core_wide %>% 
-  group_by(tool, habitat, texture) %>% 
-  summarise(Pan = sum(Pan), Core = sum(Core)) %>% 
-  filter(Pan >= 1) %>%
-  mutate(r = Core / Pan) %>% 
-  group_by(place = ifelse(habitat %in% c("soil", "marine", "freshwater", "soil","wastewater"), 
-                          "external", 
-                          ifelse(grepl("gut", habitat), "gut-associated", "other human"))) %>%
-  mutate(tools_db = factor(tools_db[tool], levels = tools_db_factor),
-         tools_labels = factor(tools_labels[tool], levels = tools_labels_factor)) %>% 
-  ggplot(aes(y = tools_labels, x = r, fill = tool, pattern = texture)) +
-  geom_boxplot_pattern(position = position_dodge2(preserve = "single", width = 0.3, padding = 0), 
-                       width = 0.7, pattern_color = "black", 
-                       pattern_fill = "black", 
-                       pattern_density = 0.000000001,
-                       pattern_spacing = 0.1,
-                       pattern_size =  0.3, 
-                       color = "black", outliers = F) +
-  facet_grid(place ~ ., scales = "free_y", space = "free_y") +
-  scale_fill_manual(values = pal_10_q[1:10]) +
-  scale_pattern_manual(values = c('no' = 'none', 'yes' = 'stripe')) +
-  labs(fill = "") +
-  theme1 +
-  theme(legend.position = "bottom") + 
-  guides(fill = guide_legend(
-    override.aes = list(
-      pattern = c("none", "stripe","none","stripe","none","stripe",
-                  rep("none", 4)),
-      fill  = pal_10_q[1:10])), pattern = "none")
 
 
 hab_lab <- pan_core_sum %>% 
@@ -2473,52 +2396,7 @@ draw_key_hatch <- function(data, params, size) {
 
 
 p_core_ratio <- list()
-
 places <- unique(pan_core_sum$place)
-
-for(j in 1:length(places)){
-  p_core_ratio[[j]] <- 
-    pan_core_sum %>% 
-    filter(r > 0,
-           place %in% places[j]) %>% 
-    ggplot(aes(y = tools_labels, x = r, colour = tool, shape = habitat)) +
-    geom_segment(data = pan_core_sum %>% 
-                   filter(r > 0,
-                          place %in% places[j]) %>% 
-                   ungroup() %>% 
-                   group_by(place, tools_labels, tool) %>% 
-                   summarise(minr = min(r), maxr = max(r),
-                             minpan = min(Pan), maxpan = max(Pan),
-                             mincore = min(Core), maxcore = max(Core)) %>%
-                   ungroup() , 
-                 aes(x = minr, xend = maxr, y = tools_labels, yend = tools_labels, colour = tool), 
-                 linewidth = 0.7, show.legend = FALSE, inherit.aes = FALSE) +
-    geom_point(aes(fill = tool), stroke = 0.5, size = 2.5, key_glyph = draw_key_hatch) +
-    geom_point(data = ~ filter(.x, texture == "yes"),
-               shape = 4, colour = "black", size = 1.8, stroke = 0.35,
-               show.legend = FALSE) +
-    facet_grid(place ~ ., scales = "free_x", space = "free_x") +
-    scale_colour_manual(values = pal_10_q[seq_along(tool_lv)]) +
-    scale_fill_manual(values = pal_10_q[seq_along(tool_lv)], guide = "none") +
-    guides(colour = guide_legend(override.aes = list(shape = 21,
-                                                     fill  = pal_10_q[seq_along(tool_lv)],
-                                                     hatch = hatch_key))) +
-    labs(colour = "") +
-    theme1 +
-    theme(legend.position = "right") + 
-    scale_x_continuous(labels = scales::comma, expand = c(0, 0.005)) +
-    scale_shape_manual(values = c(21, 22, 23, 24, 25), labels = hab_lab,
-                       guide = guide_legend(override.aes = list(fill = "grey60", colour = "black"),
-                                            title = ""))   
-}
-
-
-(p_core_ratio[[3]]  + guides(colour = "none") + xlab("") + ylab(""))  /
-  (p_core_ratio[[1]]  + guides(colour = "none")+ xlab("") + ylab(""))  /
-  (p_core_ratio[[2]]  + guides(colour = "none") + xlab("Core/Pan")+ ylab(""))
-
-
-
   
 plot_core_pan_list <- list()
 
@@ -2543,14 +2421,15 @@ for(j in 1:length(places)){
                                             title = "")) +
     theme1 + 
     theme(legend.position = "inside",
+          axis.text.x = element_text(size = general_size, angle = 0, color = "black"),
           legend.position.inside = c(0.001, 1.1),
           legend.justification = c(0, 1),
           legend.background = element_blank(),
           legend.key = element_blank()) + 
-    xlim(c(min(log10(pan_core_sum$Pan+1)), max(log10(pan_core_sum$Pan+1)))) +
-    ylim(c(0, max(log10(pan_core_sum$Core+1)))) +
-    xlab(expression(log[10](Pan-resistome + 1))) + 
-    ylab(expression(log[10](Core-resistome + 1)))
+    scale_x_continuous(limits = c(min(log10(pan_core_sum$Pan + 1)), max(log10(pan_core_sum$Pan + 1))),
+                       labels = scales::label_math(10^.x)) +
+    scale_y_continuous(limits = c(0, max(log10(pan_core_sum$Core + 1))),
+                       labels = scales::label_math(10^.x)) 
 }
  
 plot_core_pan_list_sup <- list()
@@ -2574,15 +2453,16 @@ for(j in 1:length(places)){
                        guide = guide_legend(override.aes = list(fill = "#666666", colour = "black"),
                                             title = "")) +
     theme1 + 
-    theme(legend.position = "inside",
+    theme(axis.text.x = element_text(size = general_size, angle = 0, color = "black"),
+          legend.position = "inside",
           legend.position.inside = c(0.001, 1.1),
           legend.justification = c(0, 1),
           legend.background = element_blank(),
           legend.key = element_blank()) + 
-    xlim(c(min(log10(pan_core_sum$Pan+1)), max(log10(pan_core_sum$Pan+1)))) +
-    ylim(c(0, max(log10(pan_core_sum$Core+1)))) +
-    xlab(expression(log[10](Pan-resistome + 1))) + 
-    ylab(expression(log[10](Core-resistome + 1)))
+    scale_x_continuous(limits = c(min(log10(pan_core_sum$Pan + 1)), max(log10(pan_core_sum$Pan + 1))),
+                       labels = scales::label_math(10^.x)) +
+    scale_y_continuous(limits = c(0, max(log10(pan_core_sum$Core + 1))),
+                       labels = scales::label_math(10^.x))
 }
 
 pan_core_new <- bind_rows(pan %>% 
@@ -2606,7 +2486,7 @@ pan_core_new <- pan_core_new %>% mutate(new_level = gsub(" beta-lactamase","", n
 pan_core_new <- pan_core_new %>% mutate(new_level = gsub("efflux pump", "efflux", new_level))
 pan_core_new <- pan_core_new %>% mutate(new_level = gsub("rifampin inactivation enzyme","RIF-inact.", new_level))
 pan_core_new <- pan_core_new %>% mutate(new_level = gsub("beta-lactam modulation resistance","beta-lactam mod.", new_level)) 
-pan_core_new <- pan_core_new %>% mutate(new_level = gsub("MFS efflux pump","MFS\nefflux", new_level))
+
 
 
 composition_pan_core_list <-  list()
@@ -2740,14 +2620,15 @@ composition_pan_core_sup2 <- (composition_pan_core_list[[6]] +
   (composition_pan_core_list[[12]] + xlab("") + ylab ("") + theme( strip.text.x = element_blank(), legend.position = "none")) +
   patchwork::plot_layout(heights = c(4,4,4,4, 4))
 
+
 p_core_pan_1 <- (plot_core_pan_list[[1]] + xlab("") + ylab("") + ggtitle("a")) /
-  (plot_core_pan_list[[2]] + xlab("") + ylab(expression(log[10]("Core-resistome" + 1)))) /
-  (plot_core_pan_list[[3]] + xlab(expression(log[10]("Pan-resistome" + 1))) + ylab("")) 
+  (plot_core_pan_list[[2]] + xlab("") + ylab("Core-resistome" )) /
+  (plot_core_pan_list[[3]] + xlab("Pan-resistome") + ylab("")) 
 
 
 plot_core_pan_list_sup_1 <- (plot_core_pan_list_sup[[1]] + xlab("") + ylab("") + ggtitle("")) /
-  (plot_core_pan_list_sup[[2]] + xlab("") + ylab(expression(log[10]("Core-resistome" + 1)))) /
-  (plot_core_pan_list_sup[[3]] + xlab(expression(log[10]("Pan-resistome" + 1))) + ylab("")) 
+  (plot_core_pan_list_sup[[2]] + xlab("") + ylab("Core-resistome")) /
+  (plot_core_pan_list_sup[[3]] + xlab("Pan-resistome") + ylab("")) 
 
 
 #  / 
@@ -2844,7 +2725,6 @@ d1 <- recall_fnr %>%
 d1 <- d1 %>% 
   filter(tool_ref %in% basic_tools, tool_comp %in% basic_tools) %>%
   mutate(gene_class = gsub(" beta-lactamase","", gene_class)) %>%
-  mutate(gene_class = gsub("MFS efflux pump","efflux", gene_class)) %>%
   mutate(gene_class = gsub("efflux pump","efflux", gene_class)) %>% 
   group_by(tool_ref,tools_labels_ref, gene_class) %>% mutate(n_obs = n()) %>% 
   mutate(n_obs = paste0('n = ',n_obs))
@@ -3317,30 +3197,32 @@ for( j in 1:length(EN)){
            tools_db = factor(tools_db[tool], levels = tools_db[!duplicated(tools_db)]))
   
   # change the name of the labels
+  
+
+  
+  
   gene_levels_all <- all_top_abundance
   gene_levels_all <-  gsub(" beta-lactamase","", gene_levels_all)
   gene_levels_all <- gsub("cell wall ","cell\nwall\n", gene_levels_all)
-  gene_levels_all <- gsub("MFS efflux pump","MFS\nefflux", gene_levels_all)
   gene_levels_all <- gsub("efflux pump","efflux", gene_levels_all)
-  gene_levels_all <- gsub("target-modifying enzyme","target-\n modifying\n enzyme", gene_levels_all)
+  gene_levels_all <- gsub("target-modifying enzyme","target-modif./nenz.", gene_levels_all)
   gene_levels_all <- gsub("molecular bypass","molecular\n bypass", gene_levels_all)
   gene_levels_all <- gsub("self-resistance","self-\n resistance", gene_levels_all)
   gene_levels_all <- gsub("variant or mutant","variant or\n mutant", gene_levels_all)
-  gene_levels_all <- gsub("rifampin inactivation enzyme","rifampin\n inactivation\n enzyme", gene_levels_all)
-  gene_levels_all <- gsub("beta-lactam modulation resistance","beta-lactam\n modulation\n resistance", gene_levels_all)
+  gene_levels_all <- gsub("rifampin inactivation enzyme","RIF-inact.", gene_levels_all)
+  gene_levels_all <- gsub("beta-lactam modulation resistance","beta-lactam mod.", gene_levels_all)
   
   # change the name of the labels
   df_abundance_class_all_sup <- df_abundance_class_all_sup  %>% 
     mutate(gene = gsub(" beta-lactamase","", gene)) %>%
     mutate(gene = gsub("cell wall ","cell\nwall\n", gene)) %>%
-    mutate(gene = gsub("MFS efflux pump","MFS\nefflux", gene)) %>%
     mutate(gene = gsub("efflux pump","efflux", gene)) %>%
-    mutate(gene = gsub("target-modifying enzyme","target-\n modifying\n enzyme", gene)) %>%
+    mutate(gene = gsub("target-modifying enzyme","target-modif./nenz.", gene)) %>%
     mutate(gene = gsub("molecular bypass","molecular\n bypass", gene)) %>%
     mutate(gene = gsub("self-resistance","self-\n resistance", gene)) %>%
     mutate(gene = gsub("variant or mutant","variant or\n mutant", gene)) %>%
-    mutate(gene = gsub("rifampin inactivation enzyme","rifampin\n inactivation\n enzyme", gene)) %>%
-    mutate(gene = gsub("beta-lactam modulation resistance","beta-lactam\n modulation\n resistance", gene)) %>%
+    mutate(gene = gsub("rifampin inactivation enzyme","RIF-inact.", gene)) %>%
+    mutate(gene = gsub("beta-lactam modulation resistance","beta-lactam mod.", gene)) %>%
     mutate(gene = factor(gene, levels = c(gene_levels_all,"other"))) 
   
   # get the limits of the plots
@@ -3539,10 +3421,9 @@ core_class_human <- core %>%
   mutate(gene_class = gsub(" beta-lactamase","", gene_class)) %>%
   mutate(gene_class = gsub("rifampin inactivation enzyme","RIF-inact.", gene_class)) %>%
   #mutate(gene_class = gsub("cell wall ","cell wall\n", gene_class)) %>%
-  mutate(gene_class = gsub("MFS efflux pump","MFS efflux", gene_class)) %>%
   mutate(gene_class = gsub("efflux pump","efflux", gene_class)) %>%
   mutate(gene_class = gsub("beta-lactam modulation resistance","beta-lactam\nmod.", gene_class)) %>%
-  mutate(gene_class = gsub("target-modifying enzyme","target-modif.\nenzyme", gene_class)) %>%
+  mutate(gene_class = gsub("target-modifying enzyme","target-modif.\nenz.", gene_class)) %>%
   mutate(gene_class = gsub("self-resistance","self-resistance", gene_class)) 
 
 pcore1 <- ggplot(core_class_human %>% filter(r %in% "1"), aes(x = gene_class, y = n, fill=n_tool)) +
@@ -3574,16 +3455,15 @@ pcore1 <- ggplot(core_class_human %>% filter(r %in% "1"), aes(x = gene_class, y 
     plot.margin = margin(5.5, 5.5, 5.5, 5.5, unit = "pt")) 
 
 
+
 pcore2 <- ggplot(core_class_human %>% filter(r %in% "2"), aes(x = gene_class, y = n, fill=n_tool)) +
   geom_bar(stat = "identity", width = 0.8) +
   facet_grid(r~tools_labels, scales = "free_x") +
   scale_y_continuous(breaks = scales::pretty_breaks()) +
   scale_x_discrete(labels = function(x) {
     out <- ifelse(
-      x %in% c(c("rpoB", "van", "fos", "erm", "cat", "aph", "ant", "aac", "lnu", "nim","vat","mph","qnr"),
-               c("rpoB", "van", "fos", "erm", "cat", "aph", "ant", "bah", "cpa", 
-                 "cpt", "dfr", "fai", "mel", "mgt","sat","sul","vph",
-                 "aac", "lnu", "nim", "vat", "mph", "qnr")),
+      x %in% c("rpoB","van","fos","erm","cat","aph","ant","aac","lnu","nim","vat",
+               "mph","qnr","bah","cpa","cpt","dfr","fai","mel","mgt","sat","sul","vph"),
       paste0("italic('", x, "')"),
       ifelse(x %in% "abcF", "ABC-F",
              paste0("'", x, "'"))
@@ -3699,18 +3579,6 @@ pan %>%
   mutate(pct = round(100 * pan / sum(pan), 1)) %>%
   arrange(desc(pct))
 
-# ARO and gene classes
-ARO <- ARO %>% rename(gene_class = new_level, ARO_Term_ID = Term_ID) %>% 
-  mutate(abbreviation = gene_class) %>% 
-  mutate(abbreviation = gsub(" beta-lactamase","", abbreviation)) %>%
-  mutate(abbreviation = gsub("rifampin inactivation enzyme","RIF-inact.", abbreviation)) %>%
-  mutate(abbreviation = gsub("MFS efflux pump","efflux", abbreviation)) %>%
-  mutate(abbreviation = gsub("efflux pump","efflux", abbreviation)) %>%
-  mutate(abbreviation = gsub("beta-lactam modulation resistance","beta-lactam mod.", abbreviation)) %>%
-  mutate(abbreviation = gsub("target-modifying enzyme","target-modif. enzyme", abbreviation)) %>%
-  mutate(abbreviation = gsub("abcF","ABC-F", abbreviation)) 
-
-write.csv(ARO, file = "code_R_analysis/output_plots/TableS2.csv") 
 write.csv(tools_core, file = "code_R_analysis/output_plots/TableS3.csv") 
 write.csv(metadata %>% dplyr::select(sample_id, habitat) %>% rename(sample = sample_id), "code_R_analysis/output_plots/TableS1.csv")
 
@@ -3719,7 +3587,6 @@ write.csv(metadata %>% dplyr::select(sample_id, habitat) %>% rename(sample = sam
 ######################################################
 
 disc <- unigenes %>%
-  mutate(new_level = ifelse(new_level == "MFS efflux pump", "efflux pump", new_level)) %>% 
   filter(tool %in% basic_tools) %>%
   mutate(tool = as.character(tool)) %>%
   distinct(query, tool, new_level) %>%
@@ -3792,7 +3659,6 @@ disc %>% count(new_level, tool, sort = TRUE)
 #
 
 funnel <- unigenes %>%
-  mutate(new_level = ifelse(new_level == "MFS efflux pump", "efflux pump", new_level)) %>% 
   filter(tool %in% basic_tools, !is.na(ARO)) %>%
   mutate(tool = as.character(tool)) %>%
   distinct(query, tool, ARO, new_level) %>%
