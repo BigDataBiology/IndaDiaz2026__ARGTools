@@ -1167,26 +1167,58 @@ lab_fn_y <- function(x) {
   }, character(1)))
 }
 
+tool_cols3 <- unname(tool_col[c("RGI-DIAMOND", "ResFinder", "DeepARG")])
+
 
 for (j in seq_along(tools_to_plot)) {
   
   
-  proportion_list[[j]] <- ab %>% filter(tool %in% tools_to_plot[j]) %>% 
+  proportion_list[[j]] <- ab %>% filter(tool %in% tools_to_plot[j]) %>%
     mutate(intop = ifelse(paste(tool, habitat, new_level) %in% paste(top$tool, top$habitat, top$new_level),
                           "top", "not top"),
            col = ifelse(intop == "top", tool_col[tool], "#666666"),
-           tools_labels = factor(unname(tools_labels[tool]), levels = tools_labels_factor)) %>%
+           tools_labels = factor(unname(tools_labels[tool]), levels = tools_labels_factor),
+           sh = ifelse(new_level %in% "van", "van",
+                       ifelse(new_level %in% "tet RPG", "tetrpg",
+                              ifelse(new_level %in% "rpoB", "rpoB", "no")))) %>%
     arrange(intop == "top") %>%
-    ggplot(aes(x = mean_u, y = mean_s, fill = col, size = intop)) +
-    geom_point(shape = 21) +
-    scale_fill_identity() +
-    scale_size_manual(values = c("top" = 2, "not top" = 1), guide = "none") +
+    ggplot(aes(x = mean_u, y = mean_s, fill = col, size = ifelse(sh == "no", "not top", "top"),
+               alpha = intop, shape = sh)) +
+    geom_abline(slope = 1, intercept = 0, linewidth = 0.3, linetype = "dashed", colour = "#666666") +
+    geom_point() +
+    geom_point(data = data.frame(col = tool_cols3, mean_u = NA_real_, mean_s = NA_real_),
+               aes(x = mean_u, y = mean_s, fill = col), shape = 21, size = 2,
+               inherit.aes = FALSE, na.rm = TRUE) +
+    scale_fill_identity(name = NULL,
+                        limits = tool_cols3,
+                        breaks = tool_cols3,
+                        labels = c("", "", "Largest change per habitat"),
+                        guide = guide_legend(order = 1, nrow = 1,
+                                             override.aes = list(shape = 21, size = 2, colour = "black"))) +
+    scale_shape_manual(name = NULL,
+                       values = c("van" = 25, "tetrpg" = 24, "rpoB" = 22, "no" = 21),
+                       breaks = c("van", "tetrpg", "rpoB", "no"),
+                       labels = c(expression(italic("van")), expression("tet RPG"),
+                                  expression(italic("rpoB")), "Other classes"),
+                       guide = guide_legend(order = 2, override.aes = list(fill = "#666666", size = 2))) +
+    scale_size_manual(values = c("top" = 2, "not top" = 0.5), guide = "none") +
+    scale_alpha_manual(values = c("top" = 1, "not top" = 0.5), guide = "none") +
     facet_grid(tools_labels ~ .) +
-    ylim(c(0, 1)) + xlim(c(0, 1)) +
+    scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+    scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
     labs(x = "Mean share of class\nin unigene abundance",
-         y = "Mean share of class\nin short-read abundance") +
-    theme1 + 
-    theme(strip.text.y = element_blank(),
+         y = "Mean share of class in short-read abundance") +
+    theme1 +
+    theme(legend.position = "bottom",
+          legend.key.spacing.x = unit(0, "pt"),
+          legend.text = element_text(size = general_size, color = "black", 
+                                     margin = margin(l = 1, r = 3, unit = "pt")),
+          plot.margin = margin(t = 0, r = 0, b = 0, l = 0, unit = "pt")) +
+    theme(legend.position = "bottom",
+          legend.box = "vertical",
+          legend.box.just = "left",
+          legend.key.spacing.x = unit(0, "pt"),
+          legend.text = element_text(margin = margin(l = 1, r = 3, unit = "pt")),
           plot.margin = margin(t = 0, r = 10, b = 0, l = 0, unit = "pt"))
   
   new_differential_abundance_plot[[j]] <-
@@ -1232,10 +1264,10 @@ for (j in seq_along(tools_to_plot)) {
     stat_ecdf(linewidth = 1) +
     scale_color_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
     facet_grid(tools_labels ~ .) +
-    labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Cumulative proportion of hits") +
+    labs(x = "Coverage of reference gene\nby reads (%) ", y = "Cumulative proportion of hits") +
     theme1 +
     coord_cartesian(xlim = c(0, 103), expand = FALSE) +
-    ylab("Empirical Cumulative \nDistribution Function") 
+    ylab("Empirical Cumulative\nDistribution Function") 
   
 }
 
@@ -1243,15 +1275,16 @@ coverage_plot3 <- short %>% filter(tool != "fARGene") %>%
   mutate(tools_labels = unname(tools_labels[tool])) %>%
   ggplot(aes(x = coverage, color = tools_labels)) +
   stat_ecdf(linewidth = 1) +
+  scale_y_continuous(limits = c(0, 1.01), breaks = c(0, 0.5, 1)) +
   scale_color_manual(values = setNames(pal_7[c(1, 3, 7)], c("RGI", "ResFinder", "DeepARG"))) +
   #facet_grid(tools_labels ~ .) +
-  labs(x = "Coverage of \nreference gene (%) \n by reads", y = "Cumulative proportion of hits") +
+  labs(x = "Coverage of reference \ngene (%) by reads", y = "Cumulative proportion of hits") +
   theme1 +
+  theme(legend.text = element_text(margin = margin(l = 1, unit = "pt")),
+        legend.key.spacing.x = unit(0, "pt")) + 
   coord_cartesian(xlim = c(0, 103), expand = FALSE) +
-  ylab("Empirical Cumulative \nDistribution Function") +
-  labs(color = "") +
-  theme(legend.position = "bottom")
-
+  ylab("Empirical Cumulative\nDistribution Function") +
+  labs(color = "")
 
 fig6 <- (new_differential_abundance_plot[[1]] + ggtitle("a"))/
 (new_differential_abundance_plot[[4]] + ggtitle("b")) /
@@ -1262,6 +1295,9 @@ fig6 <- (new_differential_abundance_plot[[1]] + ggtitle("a"))/
    (coverage_plot3 + ggtitle("e")))
 
 
+((proportion_list[[1]] + ggtitle("a")) | (proportion_list[[2]] + ggtitle("b"))) / 
+((proportion_list[[4]] + ggtitle("c")) | (coverage_plot3 + ggtitle("d"))) / 
+  ((alignfg_plot + ggtitle("d")) | plot_spacer())
 
 lims_abundance <- abundance_tool_both_long %>%
   group_by(tool, habitat, datainput, tools_labels, texture) %>% 
@@ -1310,31 +1346,28 @@ for(j in seq_along(tools_to_plot)){
               r = if (n() >= 3) cor(unigenes, shortread, method = "spearman") else NA_real_,
               .groups = "drop") %>%
     mutate(label = paste0("n = ", n,
-                          ifelse(is.na(r), "", paste0("\n\u03c1 = ", formatC(r, digits = 2, format = "f")))))
-  
+                          ifelse(is.na(r), "", paste0("\n\u03c1 = ", formatC(r, digits = 2, format = "f"))))) %>%
+    mutate(habitat_label = gsub(" ", "\n",habitat)) 
   # plot 
   abu_plots[[j]] <- lims_abundance %>%
+    filter(datainput == "short reads") %>% 
     filter(tool %in% tools_to_plot[j]) %>%
-    mutate(habitat_label = habitat) %>%
+    mutate(habitat_label = gsub(" ", "\n",habitat)) %>%
+    mutate(habitat_label = factor(habitat_label, 
+                                  levels = gsub(" ", "\n", EN[c(1,6,7,8,9,2,3,4,5,10,11,12,13)]))) %>%
     ungroup() %>%
-    ggplot(aes(x = habitat, y = median, fill = datainput)) +
-    geom_boxplot(aes(ymin = w1, lower = q25, middle = median, upper = q75, ymax = w2,
-                     group = interaction(habitat, texture)),
+    ggplot(aes(y = habitat_label, x = median)) +
+    geom_boxplot(aes(xmin = w1, xlower = q25, xmiddle  = median, xupper = q75, xmax = w2,
+                     group = interaction(habitat_label, texture)),
+                 fill = pal_7[c(1, 3, 6, 7)][j],
                  stat = "identity",
                  position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-                 width = .8, outliers = FALSE, outlier.shape = NA, linewidth = 0.15) +
-    scale_fill_manual(values = c("short reads" = "#666666", "unigenes" = pal_7[c(1, 3, 6, 7)][j]),
-                      labels = c("short reads" = "Short reads", "unigenes" = "Unigenes")) +
-    scale_x_discrete(expand = expansion(add = 1)) +
-    #geom_jitter(data = df_jitter %>% slice_sample(n = min(20, df_jitter$N[1])),
-    #            aes(x = habitat, y = abundance), inherit.aes = FALSE,
-    #            width = 0.35, size = 0.4, alpha = 0.1) +
-    facet_grid(tools_labels ~ habitat, scales = "free_x",
-               labeller = labeller(habitat = function(x) gsub(" ", "\n", x))) +
-    scale_y_continuous(labels = scales::comma, limits = c(0, lims_abundance_max + 2)) +
+                 width = .8, outliers = FALSE, outlier.shape = NA, linewidth = 0.2) +
+    scale_y_discrete(expand = expansion(add = 1)) +
+    facet_grid(. ~ tools_labels, scales = "free_y") +
+    scale_x_continuous(labels = scales::comma, limits = c(0, lims_abundance_max + 2)) +
     xlab("") +
     ylab("") +
-    labs(fill = "") +
     theme1 +
     theme(legend.position = "inside",
           legend.position.inside = c(0.9, 0.9),
@@ -1342,31 +1375,15 @@ for(j in seq_along(tools_to_plot)){
           panel.grid.major.x = element_blank(),
           panel.grid.minor.x = element_blank(),
           plot.margin = margin(1, 1, 1, 1, unit = "pt"),
-          axis.text.x = element_blank()) +
-    geom_text(data = cor_lab, aes(x = habitat, y = Inf, label = label),
-              inherit.aes = FALSE, vjust = 1.3, size = general_size / ggplot2::.pt)
+          #axis.text.x = element_blank(),
+          strip.text.y = element_blank()) +
+    geom_text(data = cor_lab, aes(y = habitat_label, x = Inf, label = label),
+              inherit.aes = FALSE, hjust = 1, vjust = 0.2, size = general_size / ggplot2::.pt)
 }
 
 
 tools_leg <- c("RGI", "ResFinder", "fARGene", "DeepARG")
 
-
-leg_df <- tidyr::expand_grid(i = 1:4, data = c("Unigenes", "Short reads")) %>%
-  mutate(tool = tools_leg[i],
-         fill = ifelse(data == "Unigenes", pal_7[c(1, 3, 6, 7)][i], "#666666"),
-         x = 2 + 1.1 * (i - 1),
-         y = ifelse(data == "Unigenes", 2, 1))
-
-plot_for_legend_abundance <- ggplot(leg_df) +
-  geom_tile(aes(x = x, y = y, fill = fill), color = "black",
-            width = 0.5, height = 0.4, linewidth = 0.15) +
-  geom_text(data = distinct(leg_df, data, y), aes(x = 1.6, y = y, label = data),
-            hjust = 1, size = general_size / ggplot2::.pt) +
-  geom_text(data = distinct(leg_df, tool, x), aes(x = x, y = 2.7, label = tool),
-            fontface = "bold", size = general_size / ggplot2::.pt) +
-  scale_fill_identity() +
-  coord_cartesian(xlim = c(0, 6), ylim = c(0.5, 3)) +
-  theme_void()
 
 
 txt_plot <- ggplot() +
@@ -1415,20 +1432,29 @@ cor_habitat_plot <- rho_habitat %>%
                      expand = c(0, 0.01))
 
 
-abundance_habitat <- (abu_plots[[1]] + ggtitle("a"))  /
-  (abu_plots[[2]]) / 
-  (abu_plots[[4]] ) /
-  (abu_plots[[3]]) / 
-  txt_plot
+cor_heatmap <- rho_habitat %>% filter(tool != "fARGene") %>% 
+  mutate(habitat = factor(habitat, levels = EN[c(1,6,7,8,9,2,3,4,5,10,11,12,13)])) %>% 
+  #mutate(hab2 = ifelse(habitat %in% c("marine", "freshwater","soil","wastewater"), "External",
+  #                     ifelse(grepl("gut", habitat), "Gut-associated", "Human (non-gut)"))) %>% 
+  ggplot(aes(x = tools_labels, y = habitat)) +
+  geom_tile(aes(fill = rho), color = "white") +
+  scale_fill_gradientn(
+    colors = brewer.pal(9, "YlOrBr"),
+    breaks = c(0, 0.33, 0.66, 1),
+    limits = c(0, 1.01)) +
+  labs(fill = "Correlation") +
+  theme1 +
+  xlab("") + ylab("") + 
+  theme(panel.grid  = element_blank(), legend.position = "right",
+        plot.margin = margin(0, 0, 0, 0, unit = "pt"),) +
+  guides(fill = guide_colourbar(title.position = "top", title.hjust = 0.5)) +
+  theme(legend.title = element_text(size = general_size, face = "bold", angle = 0, hjust = 0),
+        legend.position = "bottom",
+        legend.box.spacing = unit(0, "pt")) +
+  scale_x_discrete(labels = c("RGI" = "RGI", "ResFinder" = "Res-\nFinder", "DeepARG" = "Deep-\nARG")) 
+  
 
 
-#abundance_habitat_final <- patchwork::wrap_plots(plots_all, ncol = 3)
-
-##
-
-
-ggsave("short_reads/plots/abundance_habitat_cor_with_fargene.svg", abundance_habitat_final, width = 180, height = 200, unit = "mm")
-ggsave("short_reads/plots/difference_class_with_fargene.svg", plot_class, width = 180, height = 200, unit = "mm")
 
 
 
@@ -1491,7 +1517,7 @@ bx <- bx %>%
   mutate(habitat = gsub(" ", "\n", habitat))
 
 txt <- txt %>% 
-  mutate(habitat = gsub(" ", "\n", habitat))
+  mutate(habitat_label = gsub(" ", "\n", habitat))
 
 
 tools_ref <- c("RGI", "ResFinder", "DeepARG")
@@ -1499,23 +1525,23 @@ ref_genes_plot_list <- list()
 
 for (to in seq_along(tools_ref)) {
   ref_genes_plot_list[[to]] <- bx %>%
-    filter(tools_labels == tools_ref[to]) %>%
-    ggplot(aes(x = inputdata, fill = texture)) +
-    geom_boxplot(aes(ymin = w1, lower = q25, middle = med, upper = q75, ymax = w2),
+    filter(tools_labels == tools_ref[to], inputdata %in% "short reads") %>%
+    mutate(habitat_label = gsub(" ", "\n",habitat)) %>%
+    mutate(habitat_label = factor(habitat_label, 
+                                  levels = gsub(" ", "\n", EN[c(1,6,7,8,9,2,3,4,5,10,11,12,13)]))) %>%
+    ggplot(aes(y = habitat_label)) +
+    geom_boxplot(aes(xmin = w1, xlower = q25, xmiddle = med, xupper = q75, xmax = w2),
+                 fill = pal_7[c(1,3,7)][to],
                  stat = "identity",
                  position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-                 width = .9, color = "black", linewidth = 0.3) +
+                 width = .8, color = "black", linewidth = 0.2) +
     geom_text(data = txt %>% filter(tools_labels == tools_ref[to]),
-              aes(x = 1.5, y = wmax, label = label), inherit.aes = FALSE,
-              hjust = 0.5, vjust = 0, size = general_size / ggplot2::.pt) +
-    scale_fill_manual(name = NULL,
-                      values = c("no" = c(pal_7[1], pal_7[3], pal_7[7])[to], "yes" = "#666666"),
-                      labels = c("no" = "Unigenes", "yes" = "Short reads")) +
-    scale_x_discrete(expand = expansion(add = 0.6)) +
-    scale_y_continuous(expand = expansion(mult = c(0.02, 0.4))) +
-    facet_grid(tools_labels ~ habitat) +
+              aes(y = habitat_label, x = wmax, label = label), inherit.aes = FALSE,
+              hjust = 1, vjust = 0.2, size = general_size / ggplot2::.pt) +
+    #scale_y_discrete(expand = expansion(add = 0.6)) +
+    facet_grid(. ~ tools_labels, scales = "free") +
     theme1 +
-    theme(axis.text.x = element_blank(),
+    theme(strip.text.y = element_blank(),
           legend.position = "inside",
           legend.position.inside = c(0.99, 0.99),
           legend.justification = c(1, 1)) +
@@ -1551,35 +1577,40 @@ fg_number_genes <- abundance_class %>% filter(tool %in% "fARGene") %>%
 fg <- fg_number_genes %>% group_by(sample, habitat, inputdata, texture) %>% summarise(n = sum(n), .groups = "drop") %>%
   tidyr::complete(tidyr::nesting(sample, habitat), inputdata, fill = list(n = 0)) %>%
   mutate(habitat = gsub(" ", "\n", habitat)) %>% 
-  mutate(texture = ifelse(inputdata %in% "Short reads", "no", "yes"))
+  mutate(texture = ifelse(inputdata %in% "Short reads", "no", "yes")) %>% 
+  mutate(tool = "fARGene")
 
 
-fgplot <- ggplot(fg, aes(x = inputdata, y = n, fill = inputdata)) +
-  geom_boxplot(outliers = FALSE,
-               position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-               width = .9, color = "black", linewidth = 0.3) +
-  geom_text(data = fg %>% pivot_wider(id_cols = c(sample, habitat), names_from = inputdata,
-                                      values_from = n, values_fill = 0) %>%
-              group_by(habitat) %>%
-              summarise(label = paste0("n = ", scales::comma(n()),
-                                       "\n\u03c1 = ", formatC(cor(Unigenes, `Short reads`, method = "spearman"),
-                                                              digits = 2, format = "f"))),
-            aes(x = 1.5, y = Inf, label = label), inherit.aes = FALSE,
-            vjust = 1.1, size = general_size / ggplot2::.pt) +
-  scale_fill_manual(values = c("Unigenes" = pal_7[6], "Short reads" = "#666666")) +
-  scale_x_discrete(expand = expansion(add = 0.6)) +
-  scale_y_continuous(expand = expansion(mult = c(0.02, 0.3))) +
-  facet_grid(. ~ habitat) +
-  theme1 +
-  labs(fill = "") +
-  theme(axis.text.x = element_blank(), 
-        legend.position = "inside",
-        legend.position.inside = c(0.99, 0.99),
-        legend.justification = c(1, 1)) +
-  xlab("") + ylab("fARGene genes reported")
-
-
-
+# fgplot <- fg %>% filter(inputdata == "Short reads") %>% 
+#   mutate(habitat_label = gsub(" ", "\n",habitat)) %>%
+#   mutate(habitat_label = factor(habitat_label, 
+#                                 levels = gsub(" ", "\n", EN[c(1,6,7,8,9,2,3,4,5,10,11,12,13)]))) %>%
+#   ggplot(aes(y = habitat_label, x = n, fill = inputdata)) +
+#   geom_boxplot(outliers = FALSE,
+#                position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
+#                width = .8, color = "black", linewidth = 0.3) +
+#   geom_text(data = fg %>% pivot_wider(id_cols = c(sample, habitat), names_from = inputdata,
+#                                       values_from = n, values_fill = 0) %>%
+#               group_by(habitat) %>%
+#               summarise(label = paste0("n = ", scales::comma(n()),
+#                                        "\n\u03c1 = ", formatC(cor(Unigenes, `Short reads`, method = "spearman"),
+#                                                               digits = 2, format = "f"))) %>% 
+#               mutate(habitat_label = gsub(" ", "\n",habitat)) %>%
+#               mutate(habitat_label = factor(habitat_label, 
+#                                             levels = gsub(" ", "\n", EN[c(1,6,7,8,9,2,3,4,5,10,11,12,13)]))),
+#             aes(x = Inf, y = habitat_label, label = label), inherit.aes = FALSE,
+#             vjust = 0.2, hjust = 1, size = general_size / ggplot2::.pt) +
+#   scale_fill_manual(values = pal_7[6]) +
+#   scale_y_discrete(expand = expansion(add = 0.6)) +
+#   facet_grid(. ~ tool) +
+#   theme1 +
+#   labs(fill = "") +
+#   theme(axis.text.x = element_blank(), 
+#         legend.position = "inside",
+#         legend.position.inside = c(0.99, 0.99),
+#         legend.justification = c(1, 1)) +
+#   xlab("") + ylab("fARGene genes reported")
+# 
 
 
 alignfg <- read.delim("short_reads/results/fargene_orfs_from_short_reads_vs_unigenes.tsv",header = F)
@@ -1591,20 +1622,20 @@ alignfg_plot <- alignfg %>% mutate(tools_labels = "fARGene") %>%
   ggplot(aes(x = pident)) +
   stat_ecdf(linewidth = 1, color = pal_7[6]) +
   facet_grid(tools_labels ~ .) +
-  labs(x = "Identity of assembled ORF \nfrom short reads to\nARGs from unigenes (%)", y = "Cumulative proportion of hits") +
+  labs(x = "Identity of assembled ORF to\nARGs from unigenes (%)", y = "Cumulative proportion of hits") +
   theme1 +
   coord_cartesian(xlim = c(min(alignfg$pident)-1, 101), expand = FALSE) +
-  ylab("Empirical Cumulative \nDistribution Function") +
-  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5,
-           label = paste0("n = ", scales::comma(nrow(alignfg)), "\ngenes"),
+  ylab("Empirical Cumulative Distribution Function") +
+  annotate("text", x = 98, y = Inf, hjust = 1, vjust = 1.5,
+           label = paste0("n = ", scales::comma(nrow(alignfg)), " genes"),
            size = general_size / ggplot2::.pt) 
 
 alignfg_plot2 <- alignfg %>% mutate(tools_labels = "fARGene") %>%
   ggplot(aes(x = pident)) +
   geom_histogram(binwidth = 1, fill = pal_7[6], color = "black", linewidth = 0.2) +
-  facet_grid(tools_labels ~ .) +
-  labs(x = "Identity of assembled ORF \nfrom short reads to\nARGs from unigenes (%)",
-       y = "Number of assembled ORFs") +
+  #facet_grid(tools_labels ~ .) +
+  labs(x = "Identity to unigenes",
+       y = "Number of ORFs") +
   theme1 +
   coord_cartesian(xlim = c(min(alignfg$pident) - 1, 101), expand = FALSE)
 
@@ -1616,15 +1647,73 @@ fargene_plot <- patchwork::wrap_plots(fgplot + ggtitle("c") + theme( legend.posi
                       nrow = 1, widths = c(10, 1))
 
 
-sup_plot_shortreads <- (abu_plots[[1]] + ggtitle("a"))  /
-  (abu_plots[[2]] + ylab("Abundance")) / 
-  (abu_plots[[4]] ) /
-  (abu_plots[[3]]) / 
-  txt_plot / 
-(ref_genes_plot_list[[1]] +ggtitle("b") + ylab("")) / ref_genes_plot_list[[2]] / (ref_genes_plot_list[[3]]+ ylab("")) / 
-  fargene_plot
+abundance_habitat <- patchwork::wrap_plots(
+  abu_plots[[1]] + ggtitle("a"),
+  abu_plots[[2]] + theme(axis.text.y = element_blank()),
+  abu_plots[[4]] + theme(axis.text.y = element_blank()),
+  abu_plots[[3]] + theme(axis.text.y = element_blank()),
+  nrow = 1)
+
+ref_habitat <- patchwork::wrap_plots(
+  ref_genes_plot_list[[1]] + ggtitle("b") + ylab(""),
+  ref_genes_plot_list[[2]] + ylab("") + theme(axis.text.y = element_blank()),
+  ref_genes_plot_list[[3]] + ylab("") + theme(axis.text.y = element_blank()),
+  nrow = 1)
+
+top_sup <- patchwork::wrap_plots(abundance_habitat, ref_habitat, nrow = 1, widths = c(4, 3))
+bot_sup <- patchwork::wrap_plots(txt_plot, alignfg_plot2 + ggtitle("c"), nrow = 1, widths = c(4, 3))
+
+sup_plot_shortreads <- patchwork::wrap_plots(top_sup, bot_sup, ncol = 1, heights = c(10, 1))
+
+
+
+fgcls <- unigenes %>% filter(tool %in% "fARGene") %>%
+  group_by(new_level) %>% summarise(uni = n_distinct(query), .groups = "drop") %>%
+  left_join(srfargene %>% group_by(new_level) %>% summarise(short = sum(n_orfs), .groups = "drop"),
+            by = "new_level") %>%
+  mutate(short = tidyr::replace_na(short, 0), p = short / uni)
+
+fg_plot2 <- fgcls %>%
+  mutate(gene_class = new_level) %>%
+  mutate(new_level = gsub(" beta-lactamase","", new_level)) %>%
+  mutate(new_level = gsub("MFS efflux pump","efflux", new_level)) %>%
+  mutate(new_level = factor(new_level, 
+                            levels = rev(c("tet RPG", "tet enzyme","efflux",
+                                           "qnr","mph","erm","class D", 
+                                           "class C", "class B", "class A", 
+                                           "aph", "aac")))) %>% 
+  ggplot(aes(y = new_level)) +
+  geom_segment(aes(x = short, xend = uni, yend = new_level), colour = "#666666", linewidth = 0.3) +
+  geom_point(aes(x = uni, fill = "Unigenes"), shape = 21, size = 2, stroke = 0.3) +
+  geom_point(aes(x = short, fill = "Short reads\n(assembled)"), shape = 21, size = 2, stroke = 0.3) +
+  scale_fill_manual(name = NULL, values = c("Unigenes" = pal_7[6], "Short reads\n(assembled)" = "#666666")) +
+  labs(x = "ARGs by fARGene", y = "") +
+  theme1 + 
+  theme(legend.position = "inside", legend.position.inside = c(0.98, 0.98),
+        plot.margin = margin(0, 10, 0, 0, unit = "pt"),
+        legend.text = element_text(margin = margin(l = 1, unit = "pt")),
+        legend.key.spacing.x = unit(0, "pt")) +
+  scale_y_discrete(labels = function(x) parse(text = lab_fn_y(x)))
+
+
+fig6.2 <- patchwork::wrap_plots(
+  coverage_plot3 + theme(legend.position = "inside",
+                         legend.position.inside = c(0.01, 1),
+                         legend.justification = c(0, 1),
+                         legend.margin = margin(-20, 0, 0, 0, unit = "pt"),
+                         legend.box.margin = margin(0, 0, 0, 0, unit = "pt"),
+                         legend.background = element_blank(),
+                         axis.title.y = element_text(margin = margin(l = 0, r = -100, unit = "pt"))) + 
+    ggtitle("a") ,
+  proportion_list[[1]] + ylab("") + xlab("") + ggtitle("b") + theme(legend.position = "none"),
+  fg_plot2  + ggtitle("c"),
+  proportion_list[[2]] + xlab("")  + theme(legend.position = "none"),
+  cor_heatmap + ggtitle("d"), 
+  proportion_list[[4]] + ylab("")  + theme(legend.position = "bottom"),
+  ncol = 2, byrow = TRUE, heights = c(1, 1, 1))  
+
 
 ggsave("short_reads/plots/sup_shortreads.svg", sup_plot_shortreads, width = 180, height = 200, unit = "mm")
-ggsave("short_reads/plots/fig6.svg", fig6, width = 180, height = 140, unit = "mm")
+ggsave("short_reads/plots/fig6.svg", fig6.2, width = 87, height = 140, unit = "mm")
 
 
