@@ -1649,21 +1649,21 @@ fargene_plot <- patchwork::wrap_plots(fgplot + ggtitle("c") + theme( legend.posi
 
 abundance_habitat <- patchwork::wrap_plots(
   abu_plots[[1]] + ggtitle("a"),
-  abu_plots[[2]] + theme(axis.text.y = element_blank()),
+  abu_plots[[2]] + theme(axis.text.y = element_blank()) + xlab("Abundance"),
   abu_plots[[4]] + theme(axis.text.y = element_blank()),
   abu_plots[[3]] + theme(axis.text.y = element_blank()),
   nrow = 1)
 
 ref_habitat <- patchwork::wrap_plots(
   ref_genes_plot_list[[1]] + ggtitle("b") + ylab(""),
-  ref_genes_plot_list[[2]] + ylab("") + theme(axis.text.y = element_blank()),
+  ref_genes_plot_list[[2]] + ylab("") + theme(axis.text.y = element_blank()) + xlab("Number of reference genes"),
   ref_genes_plot_list[[3]] + ylab("") + theme(axis.text.y = element_blank()),
   nrow = 1)
 
 top_sup <- patchwork::wrap_plots(abundance_habitat, ref_habitat, nrow = 1, widths = c(4, 3))
 bot_sup <- patchwork::wrap_plots(txt_plot, alignfg_plot2 + ggtitle("c"), nrow = 1, widths = c(4, 3))
 
-sup_plot_shortreads <- patchwork::wrap_plots(top_sup, bot_sup, ncol = 1, heights = c(10, 1))
+sup_plot_shortreads <- patchwork::wrap_plots(top_sup, bot_sup, ncol = 1, heights = c(9, 1))
 
 
 
@@ -1713,7 +1713,7 @@ fig6.2 <- patchwork::wrap_plots(
   ncol = 2, byrow = TRUE, heights = c(1, 1, 1))  
 
 
-ggsave("short_reads/plots/sup_shortreads.svg", sup_plot_shortreads, width = 180, height = 200, unit = "mm")
+ggsave("short_reads/plots/sup_shortreads.svg", sup_plot_shortreads, width = 180, height = 160, unit = "mm")
 ggsave("short_reads/plots/fig6.svg", fig6.2, width = 87, height = 140, unit = "mm")
 
 
