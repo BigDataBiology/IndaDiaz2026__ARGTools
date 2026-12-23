@@ -3067,7 +3067,7 @@ rownames(overlap_mat) <- unname(tool_map_all[rownames(overlap_mat)])
 colnames(overlap_mat) <- unname(tool_map_all[colnames(overlap_mat)])
 
 overlap_mat
-write.csv(overlap_mat, "code_R_analysis/output_plots/TableS7.csv")
+write.csv(overlap_mat, "code_R_analysis/output_plots/TableS8.csv")
 
 
 ####
@@ -3579,8 +3579,8 @@ pan %>%
   mutate(pct = round(100 * pan / sum(pan), 1)) %>%
   arrange(desc(pct))
 
-write.csv(tools_core, file = "code_R_analysis/output_plots/TableS3.csv") 
-write.csv(metadata %>% dplyr::select(sample_id, habitat) %>% rename(sample = sample_id), "code_R_analysis/output_plots/TableS1.csv")
+write.csv(tools_core, file = "code_R_analysis/output_plots/TableS4.csv") 
+write.csv(metadata %>% dplyr::select(sample_id, habitat) %>% rename(sample = sample_id), "code_R_analysis/output_plots/TableS2.csv")
 
 
 
@@ -3643,7 +3643,7 @@ ambiguity_aro <- n_by_pair %>%
 
 #write.csv(ambiguity_aro, "TableS5.csv", row.names = FALSE)
 
-write.csv(ambiguity_aro, file = "code_R_analysis/output_plots/TableS5.csv", row.names = FALSE) 
+write.csv(ambiguity_aro, file = "code_R_analysis/output_plots/TableS6.csv", row.names = FALSE) 
 
 # (b) tool vs tool: how often two tools gave different levels for the same unigene
 disc %>%

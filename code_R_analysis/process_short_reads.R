@@ -770,7 +770,7 @@ ARO_all2 <- ARO_all %>%
   select(c("ARO_Term_ID", "Term_Label", "Parent_ID", "Parent_Label", "gene_class", "abbreviation"))
 
 
-write.csv(ARO_all2, file = "code_R_analysis/output_plots/TableS2.csv", row.names = F) 
+write.csv(ARO_all2, file = "code_R_analysis/output_plots/TableS3.csv", row.names = F) 
 
 
 
@@ -1350,7 +1350,7 @@ for(j in seq_along(tools_to_plot)){
     mutate(habitat_label = gsub(" ", "\n",habitat)) 
   # plot 
   abu_plots[[j]] <- lims_abundance %>%
-    filter(datainput == "short reads") %>% 
+    #filter(datainput == "short reads") %>% 
     filter(tool %in% tools_to_plot[j]) %>%
     mutate(habitat_label = gsub(" ", "\n",habitat)) %>%
     mutate(habitat_label = factor(habitat_label, 
@@ -1358,24 +1358,25 @@ for(j in seq_along(tools_to_plot)){
     ungroup() %>%
     ggplot(aes(y = habitat_label, x = median)) +
     geom_boxplot(aes(xmin = w1, xlower = q25, xmiddle  = median, xupper = q75, xmax = w2,
-                     group = interaction(habitat_label, texture)),
-                 fill = pal_7[c(1, 3, 6, 7)][j],
+                     group = interaction(habitat_label, texture), fill = datainput),
                  stat = "identity",
                  position = position_dodge2(preserve = "single", width = 0.3, padding = 0),
-                 width = .8, outliers = FALSE, outlier.shape = NA, linewidth = 0.2) +
+                 width = .7, outliers = FALSE, outlier.shape = NA, linewidth = 0.2) +
+    scale_fill_manual(values = c(pal_7[c(1, 3, 6, 7)][j],"#666666"), guide = guide_legend(nrow = 2)) +
     scale_y_discrete(expand = expansion(add = 1)) +
     facet_grid(. ~ tools_labels, scales = "free_y") +
     scale_x_continuous(labels = scales::comma, limits = c(0, lims_abundance_max + 2)) +
-    xlab("") +
+    xlab("Abundance") +
     ylab("") +
+    labs(fill = "") + 
     theme1 +
     theme(legend.position = "inside",
-          legend.position.inside = c(0.9, 0.9),
+          legend.position.inside = c(0.75, 1),
           legend.justification = c(1, 1),
+          panel.border = element_blank(),
           panel.grid.major.x = element_blank(),
           panel.grid.minor.x = element_blank(),
           plot.margin = margin(1, 1, 1, 1, unit = "pt"),
-          #axis.text.x = element_blank(),
           strip.text.y = element_blank()) +
     geom_text(data = cor_lab, aes(y = habitat_label, x = Inf, label = label),
               inherit.aes = FALSE, hjust = 1, vjust = 0.2, size = general_size / ggplot2::.pt)
@@ -1387,10 +1388,10 @@ tools_leg <- c("RGI", "ResFinder", "fARGene", "DeepARG")
 
 
 txt_plot <- ggplot() +
-  annotate("text", x = 0, y = c(1.6, 1.3, 1), hjust = 0, size = general_size / ggplot2::.pt,
-           label = c("\u2022 Unigenes (aligned reads per million)",
-                     "\u2022 Short reads (estimated aligned reads per million)",
-                     "\u2022 Short reads fARGene (square-root transformed)")) +
+  annotate("text", x = 0, y = c(1.9, 1.3, 0.7), hjust = 0, size = general_size / ggplot2::.pt,
+           label = c("\u2022 Unigenes relative abundance: gene-length–normalised read counts\nper million mapped reads.",
+                     "\u2022 Short reads relative abundance (RGI, ResFinder, and DeepARG):\nestimated gene-length–normalised read counts per million mapped reads.",
+                     "\u2022 Short reads abundance (fARGene): square root of retrieved reads\nper sequenced insert.")) +
   coord_cartesian(xlim = c(0, 1), ylim = c(0.8, 1.8), clip = "off") +
   theme_void()
 
@@ -1648,22 +1649,23 @@ fargene_plot <- patchwork::wrap_plots(fgplot + ggtitle("c") + theme( legend.posi
 
 
 abundance_habitat <- patchwork::wrap_plots(
-  abu_plots[[1]] + ggtitle("a"),
-  abu_plots[[2]] + theme(axis.text.y = element_blank()) + xlab("Abundance"),
-  abu_plots[[4]] + theme(axis.text.y = element_blank()),
-  abu_plots[[3]] + theme(axis.text.y = element_blank()),
+  abu_plots[[1]] + ggtitle("a") + xlab(""),
+  abu_plots[[2]] + theme(axis.text.y = element_blank()) ,
+  abu_plots[[4]] + theme(axis.text.y = element_blank()) + xlab(""),
+  abu_plots[[3]] + theme(axis.text.y = element_blank()) + xlab(""),
   nrow = 1)
 
-ref_habitat <- patchwork::wrap_plots(
-  ref_genes_plot_list[[1]] + ggtitle("b") + ylab(""),
-  ref_genes_plot_list[[2]] + ylab("") + theme(axis.text.y = element_blank()) + xlab("Number of reference genes"),
-  ref_genes_plot_list[[3]] + ylab("") + theme(axis.text.y = element_blank()),
-  nrow = 1)
+#ref_habitat <- patchwork::wrap_plots(
+#  ref_genes_plot_list[[1]] + ggtitle("b") + ylab(""),
+#  ref_genes_plot_list[[2]] + ylab("") + theme(axis.text.y = element_blank()) + xlab("Number of reference genes"),
+#  ref_genes_plot_list[[3]] + ylab("") + theme(axis.text.y = element_blank()),
+#  nrow = 1)
 
-top_sup <- patchwork::wrap_plots(abundance_habitat, ref_habitat, nrow = 1, widths = c(4, 3))
-bot_sup <- patchwork::wrap_plots(txt_plot, alignfg_plot2 + ggtitle("c"), nrow = 1, widths = c(4, 3))
+#top_sup <- patchwork::wrap_plots(abundance_habitat, ref_habitat, nrow = 1, widths = c(4, 3))
+#top_sup <- patchwork::wrap_plots(abundance_habitat, ref_habitat, nrow = 1, widths = c(4, 3))
+bot_sup <- patchwork::wrap_plots(txt_plot, alignfg_plot2 + ggtitle("b"), nrow = 1, widths = c(4, 3))
 
-sup_plot_shortreads <- patchwork::wrap_plots(top_sup, bot_sup, ncol = 1, heights = c(9, 1))
+sup_plot_shortreads <- patchwork::wrap_plots(abundance_habitat, bot_sup, ncol = 1, heights = c(9, 1))
 
 
 
@@ -1687,9 +1689,10 @@ fg_plot2 <- fgcls %>%
   geom_point(aes(x = uni, fill = "Unigenes"), shape = 21, size = 2, stroke = 0.3) +
   geom_point(aes(x = short, fill = "Short reads\n(assembled)"), shape = 21, size = 2, stroke = 0.3) +
   scale_fill_manual(name = NULL, values = c("Unigenes" = pal_7[6], "Short reads\n(assembled)" = "#666666")) +
+  scale_x_continuous(labels = scales::comma) +
   labs(x = "ARGs by fARGene", y = "") +
   theme1 + 
-  theme(legend.position = "inside", legend.position.inside = c(0.98, 0.98),
+  theme(legend.position = "inside", legend.position.inside = c(0.7, 0.75),
         plot.margin = margin(0, 10, 0, 0, unit = "pt"),
         legend.text = element_text(margin = margin(l = 1, unit = "pt")),
         legend.key.spacing.x = unit(0, "pt")) +
@@ -1697,23 +1700,28 @@ fg_plot2 <- fgcls %>%
 
 
 fig6.2 <- patchwork::wrap_plots(
-  coverage_plot3 + theme(legend.position = "inside",
-                         legend.position.inside = c(0.01, 1),
-                         legend.justification = c(0, 1),
-                         legend.margin = margin(-20, 0, 0, 0, unit = "pt"),
-                         legend.box.margin = margin(0, 0, 0, 0, unit = "pt"),
-                         legend.background = element_blank(),
-                         axis.title.y = element_text(margin = margin(l = 0, r = -100, unit = "pt"))) + 
+  coverage_plot3 + 
+    theme(panel.border = element_blank(),
+          legend.position = "inside",
+          legend.position.inside = c(0.01, 1),
+          legend.justification = c(0, 1),
+          legend.margin = margin(-10, 0, 0, 0, unit = "pt"),
+          legend.box.margin = margin(0, 0, 0, 0, unit = "pt"),
+          legend.background = element_blank(),
+          axis.title.y = element_text(margin = margin(l = 0, r = -100, unit = "pt"))) + 
     ggtitle("a") ,
-  proportion_list[[1]] + ylab("") + xlab("") + ggtitle("b") + theme(legend.position = "none"),
-  fg_plot2  + ggtitle("c"),
-  proportion_list[[2]] + xlab("")  + theme(legend.position = "none"),
-  cor_heatmap + ggtitle("d"), 
-  proportion_list[[4]] + ylab("")  + theme(legend.position = "bottom"),
+  proportion_list[[1]] + ylab("") + xlab("") + ggtitle("b") + 
+    theme(legend.position = "none", panel.border = element_blank()),
+  fg_plot2  + ggtitle("c") + theme(panel.border = element_blank()),
+  proportion_list[[2]] + xlab("")  + 
+    theme(legend.position = "none", panel.border = element_blank()),
+  cor_heatmap + ggtitle("d") + theme(panel.border = element_blank()), 
+  proportion_list[[4]] + ylab("")  + 
+    theme(legend.position = "bottom", panel.border = element_blank()),
   ncol = 2, byrow = TRUE, heights = c(1, 1, 1))  
 
 
-ggsave("short_reads/plots/sup_shortreads.svg", sup_plot_shortreads, width = 180, height = 160, unit = "mm")
+ggsave("short_reads/plots/sup_shortreads.svg", sup_plot_shortreads, width = 180, height = 140, unit = "mm")
 ggsave("short_reads/plots/fig6.svg", fig6.2, width = 87, height = 140, unit = "mm")
 
 

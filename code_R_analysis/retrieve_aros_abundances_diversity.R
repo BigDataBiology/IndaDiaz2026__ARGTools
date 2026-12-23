@@ -1062,7 +1062,7 @@ amrfinder.norm.prot$ARO[j] <- d
 sum(amrfinder.norm.prot$ARO =="")
 
 ### 
-write.csv(unigenes_changed, "code_R_analysis/output_plots/TableS4.csv", row.names = F)
+write.csv(unigenes_changed, "code_R_analysis/output_plots/TableS5.csv", row.names = F)
 
 #rm(j, d, ncbi_annotation)
 
